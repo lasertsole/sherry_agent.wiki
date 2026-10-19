@@ -12,6 +12,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🗜️ 驱逐、媒体与溢出](context-governance-eviction-zh) | `wiki/context-governance/eviction` |
 | [经验体系架构](experience-zh) | `wiki/experience` |
 | [🛡️ 文件写入安全](file-safety-zh) | `wiki/file-safety` |
+| [GraphRAG 路径查询](graph-rag-zh) | `wiki/graph-rag` |
 | [⏳ 长时任务：TaskFlow、预算、截止时间、记忆与连续性](long-running-tasks-zh) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow 引擎 — DAG、重试、预算、截止时间与面板](long-running-tasks-engine-zh) | `wiki/long-running-tasks/engine` |
 | [🚦 判断门 — 谁决定一个步骤或一个流程算完成](long-running-tasks-gates-zh) | `wiki/long-running-tasks/gates` |

@@ -12,6 +12,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🗜️ Eviction, Media & Overflow](context-governance-eviction) | `wiki/context-governance/eviction` |
 | [Experience System Architecture](experience) | `wiki/experience` |
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
+| [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
 | [⏳ Long-Running Tasks: TaskFlow, Budgets, Deadlines, Memory & Continuity](long-running-tasks) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow Engine — DAG, Retry, Budget, Deadline & Board](long-running-tasks-engine) | `wiki/long-running-tasks/engine` |
 | [🚦 Judgement Gates — Who Decides a Step or a Flow Is Done](long-running-tasks-gates) | `wiki/long-running-tasks/gates` |
