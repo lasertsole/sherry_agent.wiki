@@ -1,1 +1,1 @@
-Generated from the repository's `docs/` tree. [Source](https://github.com/lasertsole/sherry_agent/tree/dev/docs)
+Generated from the repository's `wiki/` tree. [Source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)
