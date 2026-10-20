@@ -91,8 +91,11 @@ content 为**列表**时逐块计数，绝不再 JSON 序列化整份列表：�
 ### 用户主动压缩
 主代理工具 `compact_now` 写入 `SUMMARIZATION_COMPACT_REQUESTED`；下一次模型调用的 T2 分发以 trigger `USER` 执行一次压缩，绕过 anti-thrash，并记录 `{trigger: user_requested, phase: standalone_turn}`。它是工具（用户要求时由模型调用），不是客户端 `/compact` 命令。
 
-### 未实现：ModelDownshift
-per-session 模型 profile 不带 `context_window`，中间件的窗口是进程级 `MAIN_LLM_MAX_TOKEN`；切模型时无法与更小窗口比较。需要先给 profile 增加该字段。
+### ModelDownshift
+session 模型 profile 可以声明 `context_window`（客户端 descriptor 中的十进制字符串，由后端 sanitizer 校验）。`_session_context_window(session_id)` 把该窗口用于保留预算与 overflow 预算，因此切到更小模型后会在下一次 pre-request 检查时压缩；compact 事件标记 `reason=model_downshift`。未声明时保持 env 窗口。
+
+### Phase 与 reason 可观测性
+每条 compact 路径都会发出一条 trajectory `compact` 事件，携带 `phase`（`standalone_turn` / `pre_request` / `post_response` / `reactive` / `mid_turn`）、`reason`（`context_limit` / `provider_overflow` / `user_requested` / `model_downshift`）与保持不变的 `trigger`（`T1`–`T5` / `USER`），外加 `messages_before`、`messages_after` 与 `route`。T1/T2/T3/用户主动压缩共用 `_finish_compact`；T4/T5 forced-recovery 由 `_finish_forced_recovery` 记录，标签从真实 trigger 推导，不会漂移。
 
 ## ⚙️ 配置参考
 
@@ -163,6 +166,9 @@ per-session 模型 profile 不带 `context_window`，中间件的窗口是进程
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有效窗口、保留/可用预算、压力带、reserve 截断 |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/空闲触发、保留最近、媒体/已清理跳过、最小节省、总开关 |
 | `tests/agent/tools/test_compact_now.py` | 4 | 排队标志、无会话拒绝、T2 USER 分发 |
+| `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER 推导正确的 phase+reason；未知 trigger 回落 |
+| `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）与 `_finish_forced_recovery`（T4/T5）事件保留旧字段并追加 phase/reason |
+| `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window` 驱动预算；compact 事件 reason=model_downshift；无 override 保持 context_limit |
 | `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | 去重 / 修剪 / 定向截断 / 回合工具，外加工具参数截断：头+尾格式、小参数跳过、释放量钳制、受保护工具、跳过最近消息、配对与无变异 |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file 可找回切片：原路径 + 1-based 续读 offset 通知、不跳行、页码绝对定位、通用标记逐字节一致、受保护 / 未超预算 / 回退路径 |
 | `tests/config/test_num_contract.py` | 46 | 常量契约（看门狗 `CONTRACT_NAMES` 覆盖全部文档化旋钮） |
@@ -184,11 +190,11 @@ per-session 模型 profile 不带 `context_window`，中间件的窗口是进程
 | `tests/context_engine/store/test_persisted_message_ids.py` | 3 | 持久水位存储：幂等标记、会话隔离、会话删除时清理、空输入无操作 |
 | `tests/context_engine/store/test_interrupt_marker_approach.py` | 11 | 标记语义：摘要消息对在后续压缩中存活；FACT C 固定装置（窗口 26 000 → usable 10 000，截断线 7 000） |
 
-全量进程隔离套件（`uv run python tests/run_tests_split.py`）通过：**8219 passed / 13 skipped / 0 failed**（GROUP A 6748P/1S + GROUP B 1383P/12S + GROUP C 88P）。
+全量进程隔离套件（`uv run python tests/run_tests_split.py`）通过：**8239 passed / 13 skipped / 0 failed**（GROUP A 6766P/1S + GROUP B 1385P/12S + GROUP C 88P）。
 
 ## ⚠️ 诚实与局限
 
-- **ModelDownshift 未实现。** per-session 模型 profile 不带 `context_window`；中间件的窗口是进程级 `MAIN_LLM_MAX_TOKEN`，切模型时无法与更小窗口比较。需要先给 profile 增加 `context_window` 字段。
+- **ModelDownshift 在下一次 pre-request 检查时执行，而不是切换时的 hook。** 模型 override（含其 context window）在 turn 边界生效；随后的 T1/T2 看到更小窗口并在需要时压缩。
 - **Microcompact 可能抢先于 LLM 摘要。** 当仅清理旧工具结果就把历史降到保留预算以下时，compact 路径会被跳过；此时不会触发 memory-review nudge（没有消息被丢弃）。
 - **`compact_now` 是工具，不是客户端命令。** 用户要求时由模型调用；输入框没有 `/compact` 命令。
 - **尾部保留由预算决定，不是消息条数。** 保留预算为 `PRESERVE_RATIO` × 窗口、夹在 [2 000, 15 000]，再加上路由的 `TRUNCATABLE_RECENT_SKIP` 边距；构造函数不接受 `keep` 参数。

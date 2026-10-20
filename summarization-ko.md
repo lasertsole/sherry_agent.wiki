@@ -91,8 +91,11 @@ content가 **리스트**이면 블록 단위로 세고, 리스트 전체를 JSON
 ### 사용자 요청 압축
 메인 도구 `compact_now`가 `SUMMARIZATION_COMPACT_REQUESTED`를 기록합니다. 다음 모델 호출의 T2 디스패치가 trigger `USER`로 한 번 압축하고 anti-thrash를 우회하며 `{trigger: user_requested, phase: standalone_turn}`을 기록합니다. 도구이며(사용자가 요청할 때 모델이 호출), 클라이언트 `/compact` 명령이 아닙니다.
 
-### 미구현: ModelDownshift
-per-session 모델 profile에는 `context_window`가 없고 미들웨어의 윈도우는 프로세스 전역 `MAIN_LLM_MAX_TOKEN`입니다. 모델 전환 시 더 작은 윈도우와 비교할 수 없어, 먼저 profile에 필드를 추가해야 합니다.
+### ModelDownshift
+session 모델 profile은 `context_window`(클라이언트 descriptor의 십진 문자열, 백엔드 sanitizer가 검증)를 선언할 수 있습니다. `_session_context_window(session_id)`가 그 윈도우를 보존/overflow 예산에 사용하므로 더 작은 모델로 전환하면 다음 pre-request 검사에서 압축합니다. compact 이벤트에는 `reason=model_downshift`가 붙습니다. 선언이 없으면 env 윈도우를 유지합니다.
+
+### Phase 및 reason 관측성
+모든 compact 경로는 trajectory `compact` 이벤트를 하나 발행하며 `phase`(`standalone_turn` / `pre_request` / `post_response` / `reactive` / `mid_turn`), `reason`(`context_limit` / `provider_overflow` / `user_requested` / `model_downshift`), 그대로인 `trigger`(`T1`–`T5` / `USER`), `messages_before`, `messages_after`, `route`를 담습니다. T1/T2/T3/사용자 요청은 `_finish_compact`를 공유하고 T4/T5 forced-recovery는 `_finish_forced_recovery`에서 기록하므로 라벨이 실제 트리거에서 파생되어 드리프트하지 않습니다.
 
 ## ⚙️ 설정 참조
 
@@ -163,6 +166,9 @@ per-session 모델 profile에는 `context_window`가 없고 미들웨어의 윈�
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 유효 윈도우, 보존/가용 예산, 압력대, reserve 클램프 |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/유휴 트리거, 최근 유지, 미디어/정리됨 건너뛰기, 최소 절감, 킬 스위치 |
 | `tests/agent/tools/test_compact_now.py` | 4 | 큐 플래그, 세션 없음 거부, T2 USER 디스패치 |
+| `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER가 기대하는 phase+reason 도출; 알 수 없는 트리거는 폴백 |
+| `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`(T1/T2/T3/USER)와 `_finish_forced_recovery`(T4/T5)가 기존 필드를 유지하고 phase/reason 추가 |
+| `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window`가 예산을 구동; compact 이벤트 reason=model_downshift; override 없으면 context_limit |
 | `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | 중복 제거 / 프루닝 / 타깃 트렁케이트 / 턴 유틸리티에 도구 인자 트렁케이트 추가: 머리+꼬리 형식, 작은 인자 스킵, 확보량 클램프, 보호 도구, 최근 스킵, 페어링 및 무변경 |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file 복구 가능 슬라이스: 원본 경로 + 1-based 이어읽기 offset 안내, 행 스킵 없음, 절대 페이지 번호, 일반 마커 바이트 동일, 보호 / 예산 내 / 폴백 경로 |
 | `tests/config/test_num_contract.py` | 46 | 상수 계약 (워치독 `CONTRACT_NAMES`가 문서화된 모든 노브 커버) |
@@ -184,11 +190,11 @@ per-session 모델 profile에는 `context_window`가 없고 미들웨어의 윈�
 | `tests/context_engine/store/test_persisted_message_ids.py` | 3 | 영속 워터마크 저장소: 멱등 마킹, 세션 격리, 세션 삭제 시 정리, 빈 입력 no-op |
 | `tests/context_engine/store/test_interrupt_marker_approach.py` | 11 | 마커 의미론: 요약 쌍은 이후 압축에서도 생존; FACT C 픽스처 (윈도우 26 000 → usable 10 000, 트렁케이트 라인 7 000) |
 
-전체 프로세스 격리 스위트(`uv run python tests/run_tests_split.py`) 통과: **8219 passed / 13 skipped / 0 failed** (GROUP A 6748P/1S + GROUP B 1383P/12S + GROUP C 88P).
+전체 프로세스 격리 스위트(`uv run python tests/run_tests_split.py`) 통과: **8239 passed / 13 skipped / 0 failed** (GROUP A 6766P/1S + GROUP B 1385P/12S + GROUP C 88P).
 
 ## ⚠️ 정직함과 한계
 
-- **ModelDownshift는 구현되지 않았습니다.** per-session 모델 profile에는 `context_window`가 없고, 미들웨어의 윈도우는 프로세스 전역 `MAIN_LLM_MAX_TOKEN`입니다. 모델 전환 시 더 작은 윈도우와 비교할 수 없어, 먼저 profile에 `context_window` 필드가 필요합니다.
+- **ModelDownshift는 전환 시점 훅이 아니라 다음 pre-request 검사에서 실행됩니다.** 모델 override(context window 포함)는 턴 경계에서 반영되고, 이어지는 T1/T2가 더 작은 윈도우를 보고 필요하면 압축합니다.
 - **Microcompact가 LLM 요약을 앞지를 수 있습니다.** 오래된 도구 결과 정리만으로 이력이 보존 예산 아래로 내려가면 compact 경로가 건너뛰어지고 memory-review nudge도 실행되지 않습니다(메시지가 버려지지 않았기 때문).
 - **`compact_now`는 도구이며 클라이언트 명령이 아닙니다.** 사용자가 요청할 때 모델이 호출하며, 입력창에 `/compact` 명령은 없습니다.
 - **꼬리 보존은 예산 기반이며 메시지 개수가 아닙니다.** 보존 예산은 `PRESERVE_RATIO` × 윈도우를 [2 000, 15 000]으로 클램프하고 라우터의 `TRUNCATABLE_RECENT_SKIP` 마진을 더한 것입니다. 생성자는 `keep` 인자를 받지 않습니다.

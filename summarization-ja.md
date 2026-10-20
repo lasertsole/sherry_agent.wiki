@@ -91,8 +91,11 @@ content が**リスト**の場合はブロック単位で数え、リスト全�
 ### ユーザー主導の圧縮
 メインツール `compact_now` が `SUMMARIZATION_COMPACT_REQUESTED` を書き込みます。次のモデル呼び出しの T2 ディスパッチが trigger `USER` で 1 回圧縮し、anti-thrash を迂回して `{trigger: user_requested, phase: standalone_turn}` を記録します。ツールであり（ユーザーの要求時にモデルが呼ぶ）、クライアントの `/compact` コマンドではありません。
 
-### 未実装：ModelDownshift
-per-session のモデル profile は `context_window` を持たず、ミドルウェアのウィンドウはプロセス全体の `MAIN_LLM_MAX_TOKEN` です。モデル切替時に小さいウィンドウと比較できないため、まず profile にフィールドを追加する必要があります。
+### ModelDownshift
+session のモデル profile は `context_window`（クライアント descriptor の十进制文字列、バックエンド sanitizer が検証）を宣言できます。`_session_context_window(session_id)` がそのウィンドウを保持予算と overflow 予算に使い、小さいモデルへ切り替えると次の pre-request チェックで圧縮します。compact イベントは `reason=model_downshift` を持ちます。未宣言なら env ウィンドウのままです。
+
+### Phase と reason の観測性
+すべての compact 経路は trajectory `compact` イベントを 1 つ発行し、`phase`（`standalone_turn` / `pre_request` / `post_response` / `reactive` / `mid_turn`）、`reason`（`context_limit` / `provider_overflow` / `user_requested` / `model_downshift`）、不変の `trigger`（`T1`–`T5` / `USER`）、`messages_before`、`messages_after`、`route` を持ちます。T1/T2/T3/ユーザー要求は `_finish_compact` を共有し、T4/T5 forced-recovery は `_finish_forced_recovery` から記録するため、ラベルは実トリガーから導出されドリフトしません。
 
 ## ⚙️ 設定リファレンス
 
@@ -163,6 +166,9 @@ per-session のモデル profile は `context_window` を持たず、ミドル�
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有効ウィンドウ、保持/可用予算、圧力帯、reserve クランプ |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/アイドルトリガー、直近保持、メディア/クリア済みスキップ、最小節約、キルスイッチ |
 | `tests/agent/tools/test_compact_now.py` | 4 | キュー用フラグ、セッションなし拒否、T2 USER ディスパッチ |
+| `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER が期待する phase+reason を導出；未知トリガーはフォールバック |
+| `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）と `_finish_forced_recovery`（T4/T5）が旧フィールドを保ち phase/reason を追加 |
+| `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window` が予算を駆動；compact イベント reason=model_downshift；override 無しは context_limit |
 | `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | 重複排除 / プルーン / ターゲット切り詰め / ターンユーティリティ、さらにツール引数切り詰め: 先頭+末尾形式、小さい引数のスキップ、解放量のクランプ、保護対象ツール、直近スキップ、ペアリングと無ミューテーション |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file の復元可能スライス: 元パス + 1-based 継続 offset 通知、行スキップなし、ページ番号の絶対性、汎用マーカーのバイト一致、保護 / 予算内 / フォールバック経路 |
 | `tests/config/test_num_contract.py` | 46 | 定数契約（ウォッチドッグ `CONTRACT_NAMES` が文書化済みの全ノブをカバー） |
@@ -184,11 +190,11 @@ per-session のモデル profile は `context_window` を持たず、ミドル�
 | `tests/context_engine/store/test_persisted_message_ids.py` | 3 | 永続ウォーターマークストア: 冪等なマーキング、セッション分離、セッション削除時のクリーンアップ、空入力の no-op |
 | `tests/context_engine/store/test_interrupt_marker_approach.py` | 11 | マーカー意味論: 要約ペアは後続の圧縮でも生存; FACT C フィクスチャ（ウィンドウ 26 000 → usable 10 000、切り詰め線 7 000） |
 
-プロセス分離フルスイート（`uv run python tests/run_tests_split.py`）は **8219 passed / 13 skipped / 0 failed** で合格（GROUP A 6748P/1S + GROUP B 1383P/12S + GROUP C 88P）。
+プロセス分離フルスイート（`uv run python tests/run_tests_split.py`）は **8239 passed / 13 skipped / 0 failed** で合格（GROUP A 6766P/1S + GROUP B 1385P/12S + GROUP C 88P）。
 
 ## ⚠️ 正直な限界
 
-- **ModelDownshift は未実装です。** per-session のモデル profile は `context_window` を持たず、ミドルウェアのウィンドウはプロセス全体の `MAIN_LLM_MAX_TOKEN` です。モデル切替時に小さいウィンドウと比較できないため、まず profile に `context_window` フィールドが必要です。
+- **ModelDownshift は切替時フックではなく、次の pre-request チェックで実行されます。** モデル override（context window 込み）はターン境界で反映され、続く T1/T2 が小さいウィンドウを見て必要なら圧縮します。
 - **Microcompact が LLM 要約を先取りすることがあります。** 古いツール結果の削除だけで履歴が保持予算以下になると、compact 経路はスキップされ、memory-review nudge も発火しません（メッセージは破棄されていないため）。
 - **`compact_now` はツールであり、クライアントコマンドではありません。** ユーザーの要求時にモデルが呼びます。入力欄に `/compact` コマンドはありません。
 - **末尾保持は予算ベースであり、メッセージ件数ではありません。** 保持予算は `PRESERVE_RATIO` × ウィンドウを [2 000, 15 000] にクランプし、ルーターの `TRUNCATABLE_RECENT_SKIP` マージンを加えたものです。コンストラクタは `keep` 引数を受け取りません。

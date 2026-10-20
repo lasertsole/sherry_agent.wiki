@@ -91,8 +91,11 @@ A content **list** is counted block by block, never by JSON-serializing the whol
 ### User-requested compaction
 The `compact_now` main tool queues `SUMMARIZATION_COMPACT_REQUESTED`; the next model call's T2 dispatch runs one compaction with trigger `USER`, bypasses anti-thrash and records `{trigger: user_requested, phase: standalone_turn}`. It is a tool (the model calls it when the user asks), not a client `/compact` command.
 
-### Not implemented: ModelDownshift
-A per-session model profile carries no `context_window`, and the middleware's window is the process-wide `MAIN_LLM_MAX_TOKEN`; switching models cannot be compared against a smaller window. It needs a profile field first.
+### ModelDownshift
+A session model profile may declare `context_window` (a decimal string in the client descriptor, validated by the backend sanitizer). `_session_context_window(session_id)` feeds that window into the preserve and overflow budgets, so a switch to a smaller model compacts at the next pre-request check; the compact event is labelled `reason=model_downshift`. An absent field keeps the env window.
+
+### Phase & reason observability
+Every compact path emits one trajectory `compact` event carrying `phase` (`standalone_turn` / `pre_request` / `post_response` / `reactive` / `mid_turn`), `reason` (`context_limit` / `provider_overflow` / `user_requested` / `model_downshift`) and the unchanged `trigger` (`T1`–`T5` / `USER`), plus `messages_before`, `messages_after` and `route`. T1/T2/T3/user-requested compactions share `_finish_compact`; the T4/T5 forced-recovery path records from `_finish_forced_recovery`, so the labels derive from the real trigger and cannot drift.
 
 ## ⚙️ Configuration Reference
 
@@ -163,6 +166,9 @@ All thresholds live in `config/features/agent_side/summarization.py` (SUMMARIZAT
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | effective window, preserve/usable budgets, pressure bands, reserve clamp |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/idle triggers, keep-recent, media/cleared skips, min savings, kill switch |
 | `tests/agent/tools/test_compact_now.py` | 4 | queue flags, no-session refusal, T2 USER dispatch |
+| `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER derive the expected phase+reason; unknown trigger falls back |
+| `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact` (T1/T2/T3/USER) and `_finish_forced_recovery` (T4/T5) events keep legacy fields and add phase/reason |
+| `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window` drives the budget; compact event reason=model_downshift; no override keeps context_limit |
 | `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | dedup / prune / target-truncate / turn-utils plus tool-args truncation: head+tail format, small-args skip, freed clamp, protected tools, skip-recent, pairing & no-mutation |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file recoverable slice: original path + 1-based offset notice, no line skip, absolute page numbering, byte-identical generic marker, protected / under-budget / fallback paths |
 | `tests/config/test_num_contract.py` | 46 | Constants contract (watchdog `CONTRACT_NAMES` covers all documented knobs) |
@@ -184,11 +190,11 @@ All thresholds live in `config/features/agent_side/summarization.py` (SUMMARIZAT
 | `tests/context_engine/store/test_persisted_message_ids.py` | 3 | Persistent watermark store: idempotent marking, session scoping, cleanup on session deletion, empty-input no-ops |
 | `tests/context_engine/store/test_interrupt_marker_approach.py` | 11 | Marker semantics: the summary pair survives later compaction; FACT C fixture (window 26 000 → usable 10 000, truncate line 7 000) |
 
-The full process-isolated suite (`uv run python tests/run_tests_split.py`) passes with **8219 passed / 13 skipped / 0 failed** (GROUP A 6748P/1S + GROUP B 1383P/12S + GROUP C 88P).
+The full process-isolated suite (`uv run python tests/run_tests_split.py`) passes with **8239 passed / 13 skipped / 0 failed** (GROUP A 6766P/1S + GROUP B 1385P/12S + GROUP C 88P).
 
 ## ⚠️ Honesty & Limitations
 
-- **ModelDownshift is not implemented.** A per-session model profile carries no `context_window`; the middleware's window is the process-wide `MAIN_LLM_MAX_TOKEN`, so a model switch cannot be compared against a smaller window. It needs a profile `context_window` field first.
+- **ModelDownshift runs at the next pre-request check, not as a switch-time hook.** The model override (with its context window) lands at the turn boundary; the following T1/T2 sees the smaller window and compacts if needed.
 - **Microcompact can preempt the LLM summary.** When clearing old tool results alone brings the history under the preserve budget, the compact route is skipped; the memory-review nudge then does not fire (no messages were discarded).
 - **`compact_now` is a tool, not a client command.** The model calls it when the user asks; there is no `/compact` composer command.
 - **Tail retention is budget-based, not a message count.** The preserve budget is `PRESERVE_RATIO` × window clamped to [2 000, 15 000], plus the router's `TRUNCATABLE_RECENT_SKIP` margin; the constructor takes no `keep` argument.
