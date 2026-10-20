@@ -242,6 +242,8 @@ async def taskflow_resume(
 **実行順序** — ゲートは連結し、すべてステップ単位のオプトインです：`retry_policy`（分類された失敗、または `schema_validated=false` が、**判定呼び出しの前に**代替の子へ再ディスパッチ）→ `response_schema`（Tier 1、無料で検証。不一致は `schema_error` リトライ）→ `judge_criteria` / `validation_criteria`（Tier 2、補助 LLM の判定器）→ 呼び出し側が宣言する `step_outcome`（これらすべてに優先）。判定・予算・エビデンスを考慮した判定プロンプト・フェイルオープン規則・`done` の実際の意味は[判定ゲート](long-running-tasks-gates-ja)にまとめています。
 
 **DAG の記帳**：ゲート通過時は該当ステップを `done` にして `unlock_dependents()` を呼び、依存が満たされた `blocked` ステップを `ready` に移します。`failed` のステップは依存側を `blocked` のまま残し、`skipped`/`cancelled` のステップは `skipped` を依存側へ連鎖させます。アンロックされたステップ id を返します。書き込みは競合リトライ時に既に確定した判定を新読みの状態へ再適用するため、2 つの子が同時に完了しても両方の結果が着地します（[生成済み子エージェントを伴う競合リトライ](#生成済み子エージェントを伴う競合リトライ)参照）。`auto_dispatch=True`（既定）では新たに ready になった波が直ちに有界の同時バッチで spawn されます——[自動ディスパッチの波](#自動ディスパッチの波taskflow_resume)参照。`auto_dispatch=False` ならアンロックのみで、呼び出し側が `taskflow_dispatch` で明示的に行います。
+
+**自動 resume**（announce パイプライン）：ディスパッチ済みの子が完了すると、`_try_auto_resume_taskflow` が `child_session_key` で所有フローを探し、フローの **owner `session_id`** でこのツールを呼びます——child key を使ってはいけません（セッションスコープの検索がフローを見失います）。owner のない旧フローは自動パスをスキップし、結果は手動 resume 用にセッションへ届けられます。
 ### taskflow_set_waiting
 
 ```python
@@ -259,7 +261,7 @@ async def taskflow_set_waiting(
 async def taskflow_summary(flow_id: str) -> str
 ```
 
-フロー状態全体を読み取り専用で再読します：status、revision、child_session_key、description、全ステップ（status、depends_on、child_session_key に加え、設定された期待——`response_schema` の properties/required、`judge_criteria`、`judge_model`、`input_bindings`、`expected_params`、実行メタ情報、および `block_reason` / `fail_reason` / `skip_reason`）、ステータス別件数、results（各エントリの `step_id`、`schema_validated`、`structured_result`、`step_outcome`、`judge_verdict` / `judge_reason`、記録があれば `token_usage`）、wait ペイロード、summary、failure_reason、cancel_reason。リビジョン競合後の指定再読ステップでもあります。
+フロー状態全体を読み取り専用で再読します：status、revision、child_session_key、description、全ステップ（status、depends_on、child_session_key に加え、設定された期待——`response_schema` の properties/required、`judge_criteria`、`judge_model`、`input_bindings`、`expected_params`、実行メタ情報、および `block_reason` / `fail_reason` / `skip_reason`）、ステータス別件数、results（各エントリの `step_id`、`schema_validated`、`structured_result`、`step_outcome`、`judge_verdict` / `judge_reason`、記録があれば `token_usage`）、wait ペイロード（`stale_detected_at` / `stale_child_session_key` の注意マーカーを含む）、summary、failure_reason、cancel_reason、`detached_child_session_keys`。リビジョン競合後の指定再読ステップでもあります。
 ### taskflow_progress
 
 ```python
@@ -307,7 +309,7 @@ async def taskflow_fail(flow_id: str, reason: str = "", expected_revision: int |
 async def taskflow_cancel(flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
 ```
 
-終端遷移。`finish` は `summary`、`fail` は `failure_reason`、`cancel` は `cancel_reason` を記録します。ディスパッチ済みの子セッションは動き続け、フローがキャンセルされるまで `taskflow_resume` で結果を届けられます。
+終端遷移。`finish` は `summary`、`fail` は `failure_reason`、`cancel` は `cancel_reason` を記録します。`fail` / `cancel` は実行中の子セッションを**殺しません**：未解決ステップに残る child key は `state["detached_child_session_keys"]` に記録され、`taskflow_summary` が表示します。フローは終端なので、その後の結果で resume されることはありません——detached key を確認し、待つか明示的に停止するかを決めてください。
 
 `finish` は DONE への遷移を 4 つのチェックで順に守ります——**A** すべてのステップが `done` か `blocked`；**B** 未解決ステップを残さない（`failed`・`skipped`・`cancelled`・`blocked` は id と記録された理由つきで報告）；**C** フローの証跡に `FAIL` も `[stale]` 行もない；**E** オプトインの目標判定（フローのステップ数が `GOAL_GATE["min_steps"]`（3）以上のときのみ）。すべてのゲートはフェイルオープンで、拒否理由と目標ゲートの契約は[判定ゲート](long-running-tasks-gates-ja)にまとめています。
 
@@ -429,4 +431,6 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 - **`done` ≠ 成功**：ステップ `done` は「結果が注入され、**かつそのステップに設定された品質ゲートをすべて通過した**」ことを意味します。**期待が何も設定されていない**場合（`response_schema`、`judge_criteria`/`validation_criteria`、`retry_policy`）は従来の意味に退化するため、呼び出し側が `step_outcome="failure"` を宣言しない限り、失敗した子は `done` になります。閉ループに失敗を捕まえさせるには、期待を宣言する（`response_schema` の検証は判定器呼び出しより前で無料です）か結果を宣言します。`failed` は依存側をブロックし、`retry_policy` は予算が残る限り終了した子を再ディスパッチします（判定器は `block` 判定や予算枯渇で `blocked` を付けます）。 各ゲートが何をするかを含む完全な規則は[判定ゲート](long-running-tasks-gates-ja)にあります。
 - **`taskflow_wait_all` タイムアウトは有界ポーリング**：完了しない子セッションが自動的にフローを失敗させることはない。タイムアウトは部分レポートを返す。
+- **Owner 孤立の照合は保守的**：サーバーの `SESSION_EXISTS` hook が owner の消滅を証明し、live child がなく、owner が `TASKFLOW_INFRA["orphan_grace_seconds"]`（300 秒）の間ずっと不在の場合にのみ、sweeper は非終端フローをキャンセルします。owner が生きているフロー（全 child が結果なしで終了していても）は自動キャンセルしません——`taskflow_wait_all` / `taskflow_summary` / deadline に任せます。hook 欠落・ストア不読・live child はスキャンを拒否します。
+- **Cancel/fail は detach のみ、kill しない**：`taskflow_cancel` / `taskflow_fail` は実行中の子セッションを残し、key を `detached_child_session_keys` に記録します。停止するかは操作者/agent が明示的に決めます。
 - **ステップ id は順次割当**：登録時に `step-{len(steps)+1}` を割当。ステップが並行して追加される場合、id は競合リトライ時に `build_state` 内で再計算。
