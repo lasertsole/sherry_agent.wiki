@@ -190,7 +190,7 @@ session 모델 profile은 `context_window`(클라이언트 descriptor의 십진 
 | `tests/context_engine/store/test_persisted_message_ids.py` | 3 | 영속 워터마크 저장소: 멱등 마킹, 세션 격리, 세션 삭제 시 정리, 빈 입력 no-op |
 | `tests/context_engine/store/test_interrupt_marker_approach.py` | 11 | 마커 의미론: 요약 쌍은 이후 압축에서도 생존; FACT C 픽스처 (윈도우 26 000 → usable 10 000, 트렁케이트 라인 7 000) |
 
-전체 프로세스 격리 스위트(`uv run python tests/run_tests_split.py`) 통과: **8239 passed / 13 skipped / 0 failed** (GROUP A 6766P/1S + GROUP B 1385P/12S + GROUP C 88P).
+전체 프로세스 격리 스위트(`uv run python tests/run_tests_split.py`) 통과: **8240 passed / 13 skipped / 0 failed** (GROUP A 6767P/1S + GROUP B 1385P/12S + GROUP C 88P).
 
 ## ⚠️ 정직함과 한계
 

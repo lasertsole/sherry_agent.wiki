@@ -190,7 +190,7 @@ session のモデル profile は `context_window`（クライアント descripto
 | `tests/context_engine/store/test_persisted_message_ids.py` | 3 | 永続ウォーターマークストア: 冪等なマーキング、セッション分離、セッション削除時のクリーンアップ、空入力の no-op |
 | `tests/context_engine/store/test_interrupt_marker_approach.py` | 11 | マーカー意味論: 要約ペアは後続の圧縮でも生存; FACT C フィクスチャ（ウィンドウ 26 000 → usable 10 000、切り詰め線 7 000） |
 
-プロセス分離フルスイート（`uv run python tests/run_tests_split.py`）は **8239 passed / 13 skipped / 0 failed** で合格（GROUP A 6766P/1S + GROUP B 1385P/12S + GROUP C 88P）。
+プロセス分離フルスイート（`uv run python tests/run_tests_split.py`）は **8240 passed / 13 skipped / 0 failed** で合格（GROUP A 6767P/1S + GROUP B 1385P/12S + GROUP C 88P）。
 
 ## ⚠️ 正直な限界
 
