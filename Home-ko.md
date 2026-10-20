@@ -13,6 +13,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [경험 체계 아키텍처](experience-ko) | `wiki/experience` |
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
 | [GraphRAG 경로 쿼리](graph-rag-ko) | `wiki/graph-rag` |
+| [🧠 LLM Wiki 그래프 계층](llm-wiki-ko) | `wiki/llm-wiki` |
 | [⏳ 장시간 실행 작업: TaskFlow, 예산, 데드라인, 메모리, 연속성](long-running-tasks-ko) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow 엔진 — DAG, 재시도, 예산, 데드라인과 보드](long-running-tasks-engine-ko) | `wiki/long-running-tasks/engine` |
 | [🚦 판정 게이트 — 스텝이나 플로우가 "완료"인지 누가 결정하는가](long-running-tasks-gates-ko) | `wiki/long-running-tasks/gates` |

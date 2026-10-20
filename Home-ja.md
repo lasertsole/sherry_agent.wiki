@@ -13,6 +13,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [経験システムアーキテクチャ](experience-ja) | `wiki/experience` |
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
+| [🧠 LLM Wiki グラフ層](llm-wiki-ja) | `wiki/llm-wiki` |
 | [⏳ 長時間タスク：TaskFlow、予算、締め切り、記憶、継続性](long-running-tasks-ja) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow エンジン — DAG、再試行、予算、締め切りとボード](long-running-tasks-engine-ja) | `wiki/long-running-tasks/engine` |
 | [🚦 判定ゲート — ステップ／フローが「完了」と言えるのは誰の判定か](long-running-tasks-gates-ja) | `wiki/long-running-tasks/gates` |
