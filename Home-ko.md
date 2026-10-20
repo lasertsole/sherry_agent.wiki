@@ -36,6 +36,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🧠 Summarization 내부 — 트렁케이트, 컴팩트, 요약, 가드](summarization-internals-ko) | `wiki/summarization/internals` |
 | [🧭 Summarization 트리거 — 라이프사이클 T1–T5와 오버플로 라우팅](summarization-triggers-ko) | `wiki/summarization/triggers` |
 | [위협 모델](threat-model-ko) | `wiki/threat-model` |
+| [Session Token 예산](token-budget-ko) | `wiki/token-budget` |
 | [🛡️ 128K MAX_TOKEN 가드](token-guard-ko) | `wiki/token-guard` |
 | [🛡️ 적용, 엔드포인트, 프런트엔드](token-guard-enforcement-ko) | `wiki/token-guard/enforcement` |
 | [🧵 도구 병렬 안전](tool-parallel-safety-ko) | `wiki/tool-parallel-safety` |

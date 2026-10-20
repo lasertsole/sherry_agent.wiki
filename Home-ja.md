@@ -36,6 +36,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🧠 Summarization 内部 — 切り詰め、圧縮、要約、ガード](summarization-internals-ja) | `wiki/summarization/internals` |
 | [🧭 Summarization トリガー — ライフサイクル T1–T5 とオーバーフロー判定](summarization-triggers-ja) | `wiki/summarization/triggers` |
 | [脅威モデル](threat-model-ja) | `wiki/threat-model` |
+| [Session Token 予算](token-budget-ja) | `wiki/token-budget` |
 | [🛡️ 128K MAX_TOKEN ガード](token-guard-ja) | `wiki/token-guard` |
 | [🛡️ 適用、エンドポイント、フロントエンド](token-guard-enforcement-ja) | `wiki/token-guard/enforcement` |
 | [🧵 ツール並列安全](tool-parallel-safety-ja) | `wiki/tool-parallel-safety` |

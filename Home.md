@@ -36,6 +36,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🧠 Summarization Internals — Truncate, Compact, Summary & Guards](summarization-internals) | `wiki/summarization/internals` |
 | [🧭 Summarization Triggers — Lifecycle T1–T5 & Overflow Routing](summarization-triggers) | `wiki/summarization/triggers` |
 | [Threat Model](threat-model) | `wiki/threat-model` |
+| [Session Token Budget](token-budget) | `wiki/token-budget` |
 | [🛡️ 128K MAX_TOKEN Guard](token-guard) | `wiki/token-guard` |
 | [🛡️ Enforcement, API & Frontend](token-guard-enforcement) | `wiki/token-guard/enforcement` |
 | [🧵 Tool Parallel Safety](tool-parallel-safety) | `wiki/tool-parallel-safety` |

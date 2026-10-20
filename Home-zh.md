@@ -36,6 +36,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🧠 摘要压缩内部机制 — 截断、压缩、摘要与护栏](summarization-internals-zh) | `wiki/summarization/internals` |
 | [🧭 摘要压缩触发 — 生命周期 T1–T5 与溢出路由](summarization-triggers-zh) | `wiki/summarization/triggers` |
 | [威胁模型](threat-model-zh) | `wiki/threat-model` |
+| [Session Token 预算](token-budget-zh) | `wiki/token-budget` |
 | [🛡️ 128K MAX_TOKEN 强制闸门](token-guard-zh) | `wiki/token-guard` |
 | [🛡️ 执法、接口与前端](token-guard-enforcement-zh) | `wiki/token-guard/enforcement` |
 | [🧵 工具并行安全](tool-parallel-safety-zh) | `wiki/tool-parallel-safety` |
