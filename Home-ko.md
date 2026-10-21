@@ -40,5 +40,6 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🛡️ 128K MAX_TOKEN 가드](token-guard-ko) | `wiki/token-guard` |
 | [🛡️ 적용, 엔드포인트, 프런트엔드](token-guard-enforcement-ko) | `wiki/token-guard/enforcement` |
 | [🧵 도구 병렬 안전](tool-parallel-safety-ko) | `wiki/tool-parallel-safety` |
+| [턴 실행 내역 접기](turn-fold-ko) | `wiki/turn-fold` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)
