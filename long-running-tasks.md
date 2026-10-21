@@ -4,7 +4,7 @@
 >
 > [← Back to index](Home)
 
-> How the agent runs work that outlives a single turn: a durable SQLite DAG engine (`taskflow_*`, 14 tools) tracks dependent steps across conversation turns, dispatches each step to a detached child subagent, retries failed or dead steps per an opt-in policy, judges criteria-bearing step results with the TaskFlow decision LLM (`TASKFLOW_LLM_*`, auxiliary fallback unless configured) (`pass` / `retry` / `block`), aggregates token/cost spend against a budget, expires overdue or idle flows and reconciles owner-orphaned flows from a background sweeper, exposes a session-scoped flow board (every read filters the owning session in SQL; subagents never receive taskflow/todolist/knowledge tools), and carries context forward through a two-layer memory system, a pre-compression memory flush, a summary↔TaskFlow bridge, one-line tool-output summaries, cross-session continuity, subagent-completion memory backflow, and automatic re-injection of active flows into the system prompt.
+> How the agent runs work that outlives a single turn: a durable SQLite DAG engine (`taskflow_*`, 14 tools) tracks dependent steps across conversation turns, dispatches each step to a detached child subagent, retries failed or dead steps per an opt-in policy, judges criteria-bearing step results with the TaskFlow decision LLM (`TASKFLOW_LLM_*`, auxiliary fallback unless configured) (`pass` / `retry` / `block`), aggregates token/cost spend against a budget, expires overdue or idle flows from a background sweeper, exposes a session-scoped flow board (every read filters the owning session in SQL; subagents never receive taskflow/todolist/knowledge tools), and carries context forward through a two-layer memory system, a pre-compression memory flush, a summary↔TaskFlow bridge, one-line tool-output summaries, cross-session continuity, subagent-completion memory backflow, and automatic re-injection of active flows into the system prompt.
 
 Source of truth: `agent/tools/taskflow/**`, `agent/tools/memory.py`, `agent/middlewares/summarization/memory_flush.py`, `agent/middlewares/summarization/core.py` (TaskFlow-context block), `agent/middlewares/subagent_completion_drain/core.py` (memory backflow), `agent/middlewares/task_intent/core.py`, `agent/middlewares/todo_continuation/core.py`, `context_engine/session_continuity.py`, `workspace/prompt_builder.py`, `pub/func/message/tool_output_prune.py`, `agent/tools/subagent/registry/sweeper.py`, `agent/wrapper/**`, `config/features/**`. Every constant, signature and line number below was verified against that code.
 
@@ -31,6 +31,7 @@ Source of truth: `agent/tools/taskflow/**`, `agent/tools/memory.py`, `agent/midd
 - [Judgement Gates](long-running-tasks-gates)
 - [Evidence Ledger](long-running-tasks-gates-evidence-ledger)
 - [Concurrency Lanes](long-running-tasks-lanes)
+- [Tri-color Orphan GC](#-tri-color-orphan-gc)
 - [Configuration Registry](#-configuration-registry)
 - [Architecture Diagram](#-architecture-diagram)
 - [API Reference](#-api-reference)
@@ -39,7 +40,7 @@ Source of truth: `agent/tools/taskflow/**`, `agent/tools/memory.py`, `agent/midd
 
 ## 🎯 Overview
 
-The long-running-task stack lets the main agent decompose a multi-turn job into a **durable flow** whose steps may depend on each other, dispatch each ready step to a child subagent, and survive process restarts. Six subsystems cooperate:
+The long-running-task stack lets the main agent decompose a multi-turn job into a **durable flow** whose steps may depend on each other, dispatch each ready step to a child subagent, and survive process restarts. Seven subsystems cooperate:
 
 | # | Subsystem | Entry point | Durable where |
 | :- | :--- | :--- | :--- |
@@ -49,8 +50,26 @@ The long-running-task stack lets the main agent decompose a multi-turn job into 
 | 4 | **Idle detection** | sweeper `_scan_stale_waiting_taskflows` | `wait_json` stale markers |
 | 5 | **Pre-compression flush** | `agent/middlewares/summarization/memory_flush.py` | `workspace/memory/MEMORY.md` |
 | 6 | **Continuity / auto-resume** | `context_engine/session_continuity.py`, `workspace/prompt_builder.py` | `src/data/session_continuity/*.json` + prompt blocks |
+| 7 | **Tri-color orphan GC** | sweeper `_tri_color_sweep` / `_liveness_sweep` | `task_flows.updated_at` / active `todos` |
 
 The design contract throughout is **error-as-text**: tools never raise business errors at the model; they return human-readable strings beginning with `Error:`. Every background hook is **fail-open** — an unavailable registry or crashed sweeper degrades to "no long-running-task context", never to a broken turn.
+
+## ♻️ Tri-color Orphan GC
+
+A TaskFlow is kept alive by an **active todo root**. `taskflow_create` and `taskflow_plan` bind a flow-level `pending` todo at birth (one row, no `step_id`); the todo may only be completed after the flow is terminal, and `todowrite` must carry it forward. The sweeper then runs two complementary passes at boot and every tick:
+
+| Pass | Condition | Action |
+| :--- | :--- | :--- |
+| Tri-color mark | todo status `pending`/`in_progress` with a `flow_id` | the flow is black (reachable) |
+| Tri-color sweep | non-terminal, non-superseded flow with no active root and `updated_at` older than `tri_color_grace_seconds` (300 s) | `failed` / `orphan_unreferenced` |
+| Child liveness | session key is `agent:*:subagent:*` or `agent:*:swarm:*`, no live run, older than the same grace | `failed` / `session_dead` |
+| Flow liveness | main session inactive for `stale_action_hours` (12 h), no live child | `failed` / `stale_swept` or `session_dead` |
+| Zombie todo | active todo references a failed/cancelled flow | todo `cancelled` |
+| Prune | more than `max_total_flows_per_session` (200) terminal/superseded rows | oldest deleted |
+
+A live child vetoes collection; the grace window covers the create/bind race between `todos.db` and `taskflow_registry.db`; session-level liveness only acts on already-stale flows, so a boot with no sockets cannot mass-fail recent work. Every mutation stamps `updated_at`; terminal transitions record `terminal_reason`; a superseded predecessor becomes `cancelled` / `superseded`. `taskflow_finish` has three independent budgets (nudge, consecutive failures, protocol violations) that auto-fail and record detached children. `todowrite` full replacement is one transaction, so the mark query never sees the empty window between DELETE and INSERT.
+
+Source: `agent/tools/taskflow/registry/store_sqlite.py`, `agent/tools/subagent/registry/sweeper.py`, `agent/tools/todolist/service.py`, `agent/tools/taskflow/tools/taskflow_create.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `config/features/agent_side/taskflow_infra.py`; tests: `tests/agent/tools/taskflow/test_tri_color_gc.py`.
 
 ## ⚙️ Configuration Registry
 
@@ -267,8 +286,7 @@ For the full process-isolated suite use `uv run python tests/run_tests_split.py`
 - **`taskflow_list` is session-scoped.** Every read filters the owning `session_id` in SQL, so a session can no longer enumerate another session's flows; there is no global board. Pre-isolation rows (`session_id = ''`) are invisible to session reads but still resolved by the sweeper's cross-session deadline/idle scans.
 - **`done` is not success by itself.** A step's `done` means "a result was injected and the step's configured gates passed"; with no expectation configured (`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`) it degrades to "a result was injected", so a child that reported an error can still land `done` and unlock successors. Declare an expectation — or report `step_outcome="failure"` — and the closure catches it: `failed` / `skipped` / `cancelled` are real step statuses now, a failure never unlocks its dependents, and `taskflow_finish` refuses to complete over an unresolved step.
 - **`taskflow_wait_all` is flow-scoped by design.** It waits only on children recorded on the given flow's dispatched steps, and unknown/already-cleaned runs count as settled. There is no global "wait for every active flow" primitive.
-- **Idle detection is advisory.** The sweeper stamps `stale_detected_at` / `stale_child_session_key` into `wait_json` but never auto-fails a stale `waiting` flow; a human or the model must act on the marker. The scan now checks child keys on BOTH the flow row and its steps, so a batch-dispatched flow with a live step child is not falsely marked.
-- **Owner-orphan reconciliation is proof-based and grace-bounded.** The sweeper cancels a non-terminal flow only when the server's `SESSION_EXISTS` hook proves its owner session is gone, no child run is live, and the owner has stayed missing for `TASKFLOW_INFRA["orphan_grace_seconds"]` (300 s). A missing hook or an unreadable store is UNKNOWN (do nothing); pre-isolation rows without an owner are left to the deadline/waiting sweeps. It never kills a child session and never deletes a row; `taskflow_cancel` / `taskflow_fail` record still-running children as detached instead of killing them.
+- **Idle detection is advisory.** The sweeper stamps `stale_detected_at` / `stale_child_session_key` into `wait_json` but never auto-fails a stale `waiting` flow; a human or the model must act on the marker.
 - **The pre-compression memory flush is latent.** Production instantiations of `Summarization` (main agent and subagent) do not pass `memory_store` / `llm_factory`, so the flush does not run until a call site wires them; the code is implemented and tested but currently inert.
 - **Continuity is channel-bound.** `build_continuity_prompt` requires both a channel id and a chat id, so sessions without a channel binding receive no continuity block. Storage is per-key JSON on disk, not a database.
 - **Three duplicate active-flow scans.** `prompt_builder._build_taskflow_block`, `summarization._get_taskflow_context_sync`, and `session_continuity._get_active_taskflow_ids_sync` implement the same query independently; they must be kept in sync.
