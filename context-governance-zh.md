@@ -130,9 +130,11 @@ session end → clear_session() removes the session folder (evicted/ + plans) an
 
 系统提示词只承载**稳定**内容：persona 文件、memory 块与技能索引。所有**实时**视图——计划模式、工作目录、todo 列表、活动工作指针、TaskFlow 看板、连续性上下文、知识索引——改为在每轮首个模型调用时以 `<system-reminder source="…">` HumanMessage 注入（`DynamicReminderMiddleware` + `agent/middlewares/reminder_catalog/` 目录）。两个原因：首个 token 每轮都变的提示词会让提供方的前缀缓存从那里起全部失效（persona 也被连累）；而只在缓存未命中时重建的提示词，在下一次重建之前展示的是**过期**的 todo 列表。
 
+冻结的记忆快照有一个刻意的例外。切换会话模型会进入新的提供方缓存命名空间；切换思考模式经实测在同一前缀上把 `cache_read` 打到 0——两种情况下缓存本来就要冷。`ThinkingControlMiddleware` 的 `before_model` 钩子比较本轮 `(thinking key, profile fingerprint, mapping fingerprint)` 与上次实际应用值（进程级保存，因为图每轮重建），变化时在 `system_prompt_injection` 之前重载 `MemoryStore` 快照并从两个寄存器删除 `StateKey.SYSTEM_PROMPT`。切换后的首轮首个模型调用因此能看到会话中途写入的 `FACTS.md` / `MEMORY.md` / `USER.md`。首轮、控制未变、重载失败都保留原缓存；没有发送就不会触发。
+
 | 关注点 | 规则 |
 |---|---|
-| 注入什么 | 每个 builder 返回文本的来源各注入一条提醒：按优先级排序，标记 `origin=<来源 id>`、`provenance="reminder_catalog"`、`internal=True` |
+| 注入什么 | 每个 builder 返回文本的来源各注入一条提醒：预算顺序为高→低，投递时反转为低→高，使最高优先级位于尾部；标记 `origin=<来源 id>`、`provenance="reminder_catalog"`、`internal=True` |
 | 预算 | 每次调用全部来源合计 `REMINDER_CATALOG["total_budget_chars"]`（30 000）——超预算时整条丢弃优先级最低者，绝不把一条提醒截成半句 |
 | 节流 | 来源可声明 `cooldown_turns`（TaskFlow 看板 / boulder：5）与 `only_if_changed`（内容相同不重复注入）；节流状态只为**真正注入过**的来源推进 |
 | 压缩之后 | 压缩会重置目录，于是下一轮从 live state 重新注入每个来源——提醒层不依赖历史是否幸存 |
@@ -140,6 +142,14 @@ session end → clear_session() removes the session folder (evicted/ + plans) an
 | 轮内定位 | 只在每轮首个模型调用注入——与 TaskIntent 相同的「最后一条消息是真实用户消息」判定；遍历人类消息的扫描器（`split_into_turns`、HITL 无操作者判定、摘要标签）通过 `pub.func.message.system_reminder` 跳过提醒 |
 
 todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuationEnforcer` 更名；它监督的"计划"= todos + TaskFlow flows）统计未调用 `todowrite` 的轮数，超过 `TODOLIST_INFRA["todo_write_nudge_turns"]`（10）就在续跑指令后追加 `[REMINDER: TODO TRACKING]` 提醒——这是基于快照的停滞检测唯一看不见的形态（模型推进 TaskFlow 会让 streak 清零，而 todo 列表在腐烂）。
+
+## 🧹 checkpoint 保留与孤儿 session 清理
+
+主代理与子代理共用 `src/checkpoints/sqlite.db`。主代理 turn 结束后，`on_turn_finished` 把该 session 的 thread 裁到最新顶层 checkpoint 及其 writes（即 `aget_state` 读取的那一份）；child 的 `_release_child_resources` 对自己的 thread 做同样处理。`tools:*` / `model:*` 行会删除；没有顶层行时保留最新行兜底。HITL pending 的 session 会跳过，因为挂起的图不算 turn 结束。删除主 session 时先抑制并 kill 所有后代 run，再删除每个后代的 registry 行、checkpoint thread、session 目录、计划数据和附件。启动时 `init_registry()` 之后执行一次 sweep，删除根主 session 或父 run 已不存在的所有 run 子树。所有清理路径都 fail-open 且幂等。
+
+## 📏 压缩线与上下文用量
+
+压缩线是由 `agent/middlewares/summarization/thresholds.py` 统一计算的**绝对 token 数**：设置 `MAIN_LLM_MAX_OUTPUT_TOKEN` 时为 `window - max_output`；未设置时保留原有 80% 行为（未设置时 overflow router 仍使用预算相对区间）。`GET /context_usage` 返回 `max_output`、`compress_tokens` 和 `compress_ratio = compress_tokens / window`，圆环与红色虚线使用该比例。最大输出窗口大于等于上下文窗口时 `/models-config` 拒绝保存；旧文件在运行时钳到 0% 线。`compression_reserve_tokens` 仍是压缩后的目标预算，不再参与压缩线。
 
 ## 🛠️ 配置
 

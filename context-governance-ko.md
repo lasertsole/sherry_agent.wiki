@@ -131,9 +131,11 @@ screencast 프레임——는 메시지 저장소에 들어가지 않습니다: 
 
 시스템 프롬프트에는 **안정적** 내용만 들어갑니다: persona 파일, memory 블록, 스킬 인덱스. 모든 **라이브** 뷰 — 플랜 모드, 작업 디렉터리, todo 목록, 활성 작업 포인터, TaskFlow 보드, 연속성 컨텍스트, 지식 인덱스 — 는 대신 각 턴의 첫 모델 호출에 `<system-reminder source="…">` HumanMessage로 주입됩니다(`DynamicReminderMiddleware` + `agent/middlewares/reminder_catalog/` 카탈로그). 이유는 두 가지입니다: 첫 토큰이 매 턴 바뀌는 프롬프트는 그 뒤 모든 것(persona 포함)의 prefix 캐시를 무효화합니다; 캐시 미스에서만 재구성되는 프롬프트는 다음 재구성까지 **오래된** todo 목록을 보여줍니다.
 
+동결된 메모리 스냅샷에는 의도적인 예외가 하나 있습니다. 세션 모델 전환은 새로운 provider 캐시 네임스페이스로 들어가고, 사고 모드 전환은 동일한 prefix에서 `cache_read`가 0이 되는 것이 실측되었습니다——어느 쪽이든 캐시는 이미 차갑습니다. `ThinkingControlMiddleware`의 `before_model` 훅은 해당 턴의 `(thinking key, profile fingerprint, mapping fingerprint)`을 마지막 적용 값과 비교하고(그래프가 매 턴 재구성되므로 프로세스 수준에서 보관), 변경이 있으면 `system_prompt_injection` 전에 `MemoryStore` 스냅샷을 다시 로드하고 두 레지스터에서 `StateKey.SYSTEM_PROMPT`를 삭제합니다. 전환된 턴의 첫 모델 호출은 세션 중간에 기록된 `FACTS.md` / `MEMORY.md` / `USER.md`를 봅니다. 첫 턴, 변경 없음, 재로드 실패는 캐시를 유지하며, 전송이 없으면 발화하지 않습니다.
+
 | 관심사 | 규칙 |
 |---|---|
-| 무엇을 주입하나 | builder가 텍스트를 돌려준 소스마다 리마인더 1건: 우선순위 순, `origin=<소스 id>`, `provenance="reminder_catalog"`, `internal=True` |
+| 무엇을 주입하나 | builder가 텍스트를 돌려준 소스마다 리마인더 1건: 예산 순서는 높음→낮음, 전달 시 낮음→높음으로 뒤집어 최고 우선순위를 꼬리에 둡니다; `origin=<소스 id>`, `provenance="reminder_catalog"`, `internal=True` |
 | 예산 | 호출마다 모든 소스 합계 `REMINDER_CATALOG["total_budget_chars"]`(30 000) — 초과 시 최저 우선순위를 통째로 버리고 문장 중간을 자르지 않습니다 |
 | 스로틀 | 소스는 `cooldown_turns`(TaskFlow 보드 / boulder: 5)와 `only_if_changed`(동일 내용은 반복하지 않음)를 선언할 수 있습니다; 상태는 실제로 주입된 소스만 진행됩니다 |
 | 압축 후 | 압축이 카탈로그를 리셋하므로 다음 턴에 모든 소스가 live state에서 재주입됩니다 — 리마인더 층은 기록의 생존에 의존하지 않습니다 |
@@ -141,6 +143,14 @@ screencast 프레임——는 메시지 저장소에 들어가지 않습니다: 
 | 턴 내 위치 | 턴의 첫 모델 호출에만 — TaskIntent와 같은 "마지막 메시지가 진짜 사용자 메시지" 판정. 인간 메시지를 훑는 스캐너(`split_into_turns`, HITL의 운영자 판정, 요약 라벨)는 `pub.func.message.system_reminder`를 통해 리마인더를 건너뜁니다 |
 
 todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(`TodoContinuationEnforcer`에서 개명; 감독하는 "플랜" = todos + TaskFlow flows)는 `todowrite`를 호출하지 않은 턴 수를 세고, `TODOLIST_INFRA["todo_write_nudge_turns"]`(10)를 넘으면 계속 지시문 뒤에 `[REMINDER: TODO TRACKING]` 넛지를 덧붙입니다 — 스냅샷 기반 정체 감지가 볼 수 없는 유일한 형태입니다(TaskFlow를 진행하면 streak이 지워지고 todo 목록은 썩습니다).
+
+## 🧹 checkpoint 보존과 고아 세션 정리
+
+메인과 서브에이전트는 `src/checkpoints/sqlite.db`를 공유합니다. 메인 턴이 끝나면 `on_turn_finished`가 해당 세션의 thread를 최신 최상위 checkpoint와 그 writes(`aget_state`가 읽는 행)만 남깁니다. child의 `_release_child_resources`도 자기 thread에 같은 처리를 합니다. `tools:*` / `model:*` 행은 삭제되며, 최상위 행이 없으면 최신 행을 fallback으로 남깁니다. HITL pending 세션은 중단된 그래프를 턴 종료로 보지 않으므로 건너뜁니다. 메인 세션 삭제는 모든 하위 run을 억제·kill한 뒤 각 하위의 registry 행, checkpoint thread, 세션 디렉터리, 계획 데이터, 첨부를 삭제합니다. 부팅 시 `init_registry()` 후 한 번의 sweep이 루트 메인 세션이나 부모 run이 사라진 모든 run 하위 트리를 삭제합니다. 모든 cleanup 경로는 페일오픈이며 멱등입니다.
+
+## 📏 압축 라인과 컨텍스트 사용량
+
+압축 라인은 `agent/middlewares/summarization/thresholds.py`가 계산하는 **절대 token 수**입니다: `MAIN_LLM_MAX_OUTPUT_TOKEN`이 설정되면 `window - max_output`, 미설정이면 기존 80% 동작을 유지합니다(미설정 시 overflow router는 기존 예산 상대 밴드를 유지). `GET /context_usage`는 `max_output`, `compress_tokens`, `compress_ratio = compress_tokens / window`를 반환하고 링과 빨간 점선은 그 비율을 사용합니다. 출력 상한이 윈도우 이상이면 `/models-config`가 저장을 거부하고, 기존 파일은 런타임에 0% 라인으로 클램프합니다. `compression_reserve_tokens`는 압축 후 목표 예산이며 압축 라인에는 포함되지 않습니다.
 
 ## 🛠️ 설정
 

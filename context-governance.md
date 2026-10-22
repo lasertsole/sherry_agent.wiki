@@ -135,9 +135,11 @@ The interaction map:
 
 The system prompt holds **stable** content only: persona files, the memory blocks and the skills index. Every LIVE view — plan mode, the working directory, the todo list, the active-work pointer, the TaskFlow board, continuity context, the knowledge index — is injected instead as a `<system-reminder source="…">` HumanMessage on each turn's first model call (`DynamicReminderMiddleware` + the catalogue in `agent/middlewares/reminder_catalog/`). Two reasons: a prompt whose first tokens change per turn invalidates the provider's prefix cache for everything after it (persona included), and a prompt that is only rebuilt on a cache miss shows a STALE todo list between rebuilds.
 
+The frozen memory snapshot has one deliberate exception. A session model switch starts a new provider cache namespace, and a thinking switch was measured to drop `cache_read` to 0 on an identical prefix; the cache is already cold either way. `ThinkingControlMiddleware`'s `before_model` hook compares the turn's `(thinking key, profile fingerprint, mapping fingerprint)` with the last applied one (process-level, because the graph is rebuilt every turn) and, on a change, reloads `MemoryStore`'s snapshot and deletes `StateKey.SYSTEM_PROMPT` from both registers before `system_prompt_injection` runs. The first model call of the switched turn therefore sees mid-session `FACTS.md` / `MEMORY.md` / `USER.md` writes. A first turn, an unchanged control, and a failed reload all keep the cached prompt; no turn is triggered without a send.
+
 | Concern | Rule |
 |---|---|
-| What is injected | One reminder per source whose builder returned text: priority order, tagged `origin=<source id>`, `provenance="reminder_catalog"`, `internal=True` |
+| What is injected | One reminder per source whose builder returned text: budget order high→low, delivered low→high so the highest priority sits at the tail, tagged `origin=<source id>`, `provenance="reminder_catalog"`, `internal=True` |
 | Budget | `REMINDER_CATALOG["total_budget_chars"]` (30 000) across all sources per call — the lowest priority is dropped whole, never truncated mid-thought |
 | Throttle | A source may declare `cooldown_turns` (TaskFlow board / boulder: 5) and `only_if_changed` (an identical payload is not repeated); the bookkeeping advances only for sources actually injected |
 | After compression | The compaction resets the catalogue, so the next turn re-injects every source from live state — the reminder layer does not depend on history surviving |
@@ -145,6 +147,14 @@ The system prompt holds **stable** content only: persona files, the memory block
 | Turn scoping | Injected on the first model call of a turn only — the same "last message is a genuine user message" test TaskIntent uses; the scanners that walk human messages (`split_into_turns`, HITL's headless check, the summarizer labels) skip reminders through `pub.func.message.system_reminder` |
 
 The todo list has one extra guard: `PlanContinuationEnforcer` (renamed from `TodoContinuationEnforcer`; it supervises the plan = todos + TaskFlow flows) counts turns without a `todowrite` call and, past `TODOLIST_INFRA["todo_write_nudge_turns"]` (10), appends a `[REMINDER: TODO TRACKING]` nudge to the continuation directive — the one shape the snapshot-based stagnation check cannot catch (an agent advancing TaskFlow clears the streak while the todo list rots).
+
+## 🧹 Checkpoint Retention & Orphan Session Sweep
+
+The main and subagent graphs share `src/checkpoints/sqlite.db`. After a main turn, `on_turn_finished` prunes that session's thread to its newest top-level checkpoint plus its writes (the row `aget_state` reads); a child's `_release_child_resources` does the same for its own thread. `tools:*` / `model:*` rows are deleted; a missing top-level row keeps the newest row as a fallback. HITL-pending sessions are skipped because a suspended graph is not a turn end. Deleting a main session first suppresses and kills its descendant runs, then removes every descendant's registry row, checkpoint thread, session folder, planning rows and attachments. At boot, after `init_registry()`, one sweep deletes every run subtree whose root main session or parent run no longer exists. All cleanup paths are fail-open and idempotent.
+
+## 📏 Compression Line & Context Usage
+
+The compression line is an ABSOLUTE token count owned by `agent/middlewares/summarization/thresholds.py`: with `MAIN_LLM_MAX_OUTPUT_TOKEN` set it is `window - max_output`; unset keeps the legacy 80% behavior (the overflow router keeps its budget-relative band when unset). `GET /context_usage` returns `max_output`, `compress_tokens` and `compress_ratio = compress_tokens / window`; the ring and red dashed line use that ratio. A cap equal to or larger than the window is refused by `/models-config`; an old file clamps to a 0% line at runtime. `compression_reserve_tokens` remains a post-compaction target, not part of the line.
 
 ## 🛠️ Configuration
 

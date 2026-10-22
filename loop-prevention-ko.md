@@ -13,13 +13,13 @@
 1. **성능을 낮추되, 절대 크래시하지 않는다.** 보호 기능은 프로세스를 죽이지 않습니다: 백그라운드 서비스는 *정지*하고, 턴은 *우아하게 끝나며*, 부팅 게이트는 프로세스를 HTTP 전용 모드로 *축소*합니다.
 2. **항상 탈출구를 남긴다.** 모든 브레이커에는 문서화된 수동 리셋(REST 엔드포인트, 상태 파일 삭제, 프로세스 재시작)이 있습니다.
 
-**사실상의 기준(source of truth):** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
+**사실상의 기준(source of truth):** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `models/LLMs/provider_repetition_penalty.py`, `config/models_settings.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
 
 ## 🎯 개요와 위협 모델
 
 | 루프 고도 | 모습 | 방어 |
 |---|---|---|
-| **텍스트 데스 루프** (모델 호출 1회) | 같은 문장 / 같은 문자열이 영원히 스트리밍됨 | `OutputRepetitionGuard` (워커) + `RepetitionGuardWrapper` (메인 에이전트 스트림) |
+| **텍스트 데스 루프** (모델 호출 1회) | 같은 문장 / 같은 문자열이 영원히 스트리밍됨 | 모델 패밀리별 샘플링 페널티 (`frequency_penalty` / `presence_penalty`) → `OutputRepetitionGuard` (워커) + `RepetitionGuardWrapper` (메인 에이전트 스트림) |
 | **도구 병리 루프** (턴 1회) | 같은 실패 도구 호출, 핑퐁 쌍, 인자 갱신 | `ToolGuardrails`: 5가지 병리 → WARN → BLOCK → HALT, 복구 모드 포함 |
 | **무한 턴** | 모델/도구 호출이 끝나지 않음 | `IterationBudget` (메인 90 / 워커 60, 합산 호출) |
 | **잘림 재시도 나선** | `max_tokens`로 잘린 도구 호출이 쓰레기 인수로 실행 → 오류 → 모델이 재발행하며 반복을 태움 | `MaxTokensBoostMiddleware`: 미들웨어 내 유한 재호출(3회 재시도, 부스트 상한, 예산 +0) |
@@ -100,7 +100,9 @@
 
 ▶️ 전체 상세: [컨텍스트 거버넌스](context-governance-ko)
 
-### 턴 수준: 텍스트 데스 루프, `OutputRepetitionGuard` + `RepetitionGuardWrapper`
+### 턴 수준: 텍스트 데스 루프, 샘플링 시점 예방 + `OutputRepetitionGuard`
+
+**샘플링 시점 예방** (`models/LLMs/provider_repetition_penalty.py`): 모든 채팅 패밀리는 OpenAI 호환 / Google 프로바이더에 `frequency_penalty` / `presence_penalty` (기본 0.3 / 0.2)를 보내고, Ollama에는 네이티브 `repeat_penalty` (1.1)를 보냅니다. Anthropic, Bedrock, OpenAI 추론 모델 (o 시리즈 / gpt-5, API가 이 파라미터를 거부함), 알 수 없는 게이트웨이에는 아무 필드도 보내지 않습니다. `.models`의 패밀리별 키 (`MAIN_LLM_FREQUENCY_PENALTY` / `_PRESENCE_PENALTY`, 보조 / TaskFlow / 압축 / 추론 모델도 동일)는 전역 `REPETITION_PENALTY`를 값 단위로 덮어씁니다: 비우면 기본값, 설정값은 [-2, 2] 범위의 유한수여야 합니다. 모델 설정 패널은 각 쌍을 숫자 입력으로 렌더링하고 비숫자 키를 거부하며 범위를 벗어난 값을 입력 즉시 클램프합니다. 이는 토큰이 생성되기 *전에* 반복 확률을 낮추고, 아래 가드들은 사후에 반응하므로 두 계층은 상호 보완적입니다.
 
 **교차 호출 감지** (`OutputRepetitionGuard`, 워커 파이프라인의 미들웨어):
 
@@ -119,6 +121,13 @@
 ### 턴 수준: `HeartbeatStaleness`, 멈춘 턴 와치독
 
 턴당 1분 타이머(`timer_call_register`)를 등록해 `heartbeat_iter` / `heartbeat_tool` 카운터를 마지막 관측값과 비교합니다. 진행이 있으면 스테일 카운터가 리셋됩니다; 유휴 에이전트에서 **7** 사이클(약 7분), 도구 실행 중에는 **20** 사이클(약 20분) 동안 진행이 없으면 killed 플래그가 설정되고, 다음 에이전트 루프 진입 시 `HeartbeatTimeoutError`를 던져 턴을 우아하게 끝냅니다. 메인과 워커 에이전트 모두에 등록되며, 턴 단위 상태는 `before_agent`에서 리셋되고 타이머는 `after_agent`에서 해제됩니다.
+
+### 턴 수준: 사용자 중단, 하위 에이전트 전파, 프로세스 트리
+
+- `stop`은 **세션 범위**입니다. 해당 세션의 메인 턴을 취소하고, **사용자 stop 경로에서만** 기존 cascade kill로 그 세션의 killable 하위 에이전트를 종료합니다(`run_id` 기준 task cancel + 영속 KILLED/reconciliation). 다른 세션의 메인/하위 에이전트는 영향을 받지 않습니다. HITL resume / send-now의 기존 의미는 유지됩니다.
+- 포그라운드 `terminal` / `python_repl` / PTC는 별도 프로세스 그룹/세션에서 실행됩니다(POSIX `start_new_session`, Windows 새 프로세스 그룹). 취소/타임아웃 시 **그룹**에 SIGTERM → 제한된 대기 → SIGKILL(Windows `taskkill /T /F`)을 보냅니다. `python_repl`의 스레드 내 자식 프로세스도 남지 않습니다.
+- 명시적 `terminal(run_in_background=True)` 작업은 stop 시 유지되고, 세션 삭제 시 기록된 pgid 그룹을 종료합니다. shell 내부 `&` / `nohup`은 포그라운드로 취급되어 그룹과 함께 종료됩니다. bwrap/seatbelt는 프로세스 그룹과 백엔드 네임스페이스로 처리하며, `setsid` 탈출은 P2 경계입니다.
+- 사용자 stop으로 종료된 하위 에이전트는 `[subagent:... interrupted]`로 통지되며(failed 아님), steering queue에 들어가 다음 턴을 기다립니다. 자동 턴은 시작하지 않습니다. 메인 턴의 `[interrupted]` marker는 그대로입니다.
 
 ### 파이프라인 수준: 서브에이전트 완료 drain + announce 재시도
 

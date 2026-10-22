@@ -131,9 +131,11 @@ DOM、ピクセル、screencast フレーム——はメッセージストアに
 
 システムプロンプトが載せるのは**安定**した内容だけです: persona ファイル、memory ブロック、スキル索引。すべての**ライブ**ビュー——プランモード、作業ディレクトリ、todo リスト、アクティブ作業ポインタ、TaskFlow ボード、継続コンテキスト、知識索引——は、各ターンの最初のモデル呼び出しで `<system-reminder source="…">` HumanMessage として注入されます（`DynamicReminderMiddleware` + `agent/middlewares/reminder_catalog/` のカタログ）。理由は 2 つ: 最初のトークンが毎ターン変わるプロンプトは、以降すべて（persona 含む）の prefix キャッシュを無効化する; キャッシュミス時しか再構築されないプロンプトは、次の再構築まで**古い** todo リストを見せる。
 
+凍結されたメモリスナップショットには意図的な例外が 1 つあります。セッションのモデル切替は新しい provider キャッシュ名前空間に入り、思考モード切替は同一プレフィックスで `cache_read` が 0 になることを実測済みです——どちらもキャッシュは元々冷えます。`ThinkingControlMiddleware` の `before_model` フックは、そのターンの `(thinking key, profile fingerprint, mapping fingerprint)` を最後に適用した値と比較し（グラフは毎ターン再構築されるためプロセスレベルで保持）、変化があれば `system_prompt_injection` より前に `MemoryStore` のスナップショットを再読み込みし、両レジスタから `StateKey.SYSTEM_PROMPT` を削除します。切替後のターンの最初のモデル呼び出しは、セッション途中に書かれた `FACTS.md` / `MEMORY.md` / `USER.md` を見ます。初回ターン、変化なし、再読み込み失敗ではキャッシュを保持し、送信なしでは発火しません。
+
 | 関心事 | ルール |
 |---|---|
-| 何を注入するか | builder がテキストを返したソースごとに 1 件: 優先度順、`origin=<ソース ID>`、`provenance="reminder_catalog"`、`internal=True` |
+| 何を注入するか | builder がテキストを返したソースごとに 1 件: 予算順は高→低、配信時は低→高に反転して最高優先度を末尾に置く。`origin=<ソース ID>`、`provenance="reminder_catalog"`、`internal=True` |
 | 予算 | 呼び出しごとに全ソース合計で `REMINDER_CATALOG["total_budget_chars"]`（30 000）——超過時は最低優先度を丸ごと落とし、途中で切ることはしない |
 | スロットル | ソースは `cooldown_turns`（TaskFlow ボード / boulder: 5）と `only_if_changed`（同一内容は繰り返さない）を宣言できる。管理状態は実際に注入されたソースだけ進む |
 | 圧縮後 | 圧縮がカタログをリセットするため、次のターンに全ソースが live state から再注入される——リマインダー層は履歴の生存に依存しない |
@@ -141,6 +143,14 @@ DOM、ピクセル、screencast フレーム——はメッセージストアに
 | ターン内の位置 | ターンの最初のモデル呼び出しのみ——TaskIntent と同じ「最後のメッセージが本物のユーザーメッセージ」判定。人間メッセージを走査するスキャナ（`split_into_turns`、HITL のオペレーター判定、要約ラベル）は `pub.func.message.system_reminder` 経由でリマインダーを飛ばす |
 
 todo リストにはもう 1 つの防護があります: `PlanContinuationEnforcer`（`TodoContinuationEnforcer` から改名。監督する「プラン」= todos + TaskFlow flows）は `todowrite` を呼ばないターン数を数え、`TODOLIST_INFRA["todo_write_nudge_turns"]`（10）を超えると継続指令に `[REMINDER: TODO TRACKING]` を追記します——スナップショット方式の停滞検出が見逃す唯一の形（TaskFlow を進めると streak が消え、todo リストは腐る）です。
+
+## 🧹 checkpoint 保持と孤児セッション掃除
+
+メインとサブエージェントは `src/checkpoints/sqlite.db` を共有します。メインターンの終了後、`on_turn_finished` はそのセッションの thread を最新のトップレベル checkpoint とその writes（`aget_state` が読む行）だけに削減します。child の `_release_child_resources` も自分の thread に同じ処理を行います。`tools:*` / `model:*` の行は削除され、トップレベル行が無い場合は最新行を fallback として残します。HITL pending のセッションは、中断中のグラフをターン終了と見なさないためスキップします。メインセッションの削除は全子孫 run を抑制・kill してから、各子孫の registry 行、checkpoint thread、session ディレクトリ、計画データ、添付を削除します。起動時は `init_registry()` の後に 1 回 sweep を実行し、ルートのメインセッションまたは親 run が消えた全 run サブツリーを削除します。すべての cleanup はフェイルオープンで冪等です。
+
+## 📏 圧縮ラインとコンテキスト使用量
+
+圧縮ラインは `agent/middlewares/summarization/thresholds.py` が計算する**絶対 token 数**です：`MAIN_LLM_MAX_OUTPUT_TOKEN` が設定されていれば `window - max_output`、未設定なら従来の 80% を維持します（未設定時、overflow router は従来の予算相対バンドのまま）。`GET /context_usage` は `max_output`、`compress_tokens`、`compress_ratio = compress_tokens / window` を返し、リングと赤い破線はその比率を使います。出力上限がウィンドウ以上なら `/models-config` は保存を拒否し、旧ファイルは実行時に 0% ラインへクランプします。`compression_reserve_tokens` は圧縮後の目標予算であり、圧縮ラインには含めません。
 
 ## 🛠️ 設定
 
