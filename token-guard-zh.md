@@ -119,6 +119,8 @@ AUXILIARY_LLM_MAX_TOKEN = 200000
 
 3. 重启后端，让启动闸门重新运行。仓库自带的 `.models.example` 里两个键已经是 `200000`。
 
+已有 `.models` 里如果还是旧的 `131072` 默认值，加载时会自动迁移到 `200000`；其他低于下限的值不会被自动修正，仍由启动闸门拒绝。
+
 > 如果你的本地 `.env` 仍然是 `100000`，服务会拒绝启动并报 `STARTUP ABORTED: MAIN_LLM_MAX_TOKEN = 100000 is below the minimum 200000 (200K); agent startup is blocked`。启动前把它调到 `>= 200000`。
 
 ### 症状、原因、修复

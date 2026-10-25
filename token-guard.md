@@ -119,6 +119,8 @@ AUXILIARY_LLM_MAX_TOKEN = 200000
 
 3. Restart the backend so the boot gate re-runs. The shipped `.models.example` already has both at `200000`.
 
+An existing `.models` that still carries the previous `131072` default is migrated to `200000` when the file is loaded; any other below-floor value is left for the boot gate to reject.
+
 > If your local `.models` still holds `100000`, the server refuses to start with `STARTUP ABORTED: MAIN_LLM_MAX_TOKEN = 100000 is below the minimum 200000 (200K); agent startup is blocked`. Raise it to `>= 200000` before launching.
 
 ### Symptom, cause, fix

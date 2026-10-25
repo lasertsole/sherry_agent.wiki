@@ -119,6 +119,8 @@ AUXILIARY_LLM_MAX_TOKEN = 200000
 
 3. 부팅 게이트를 다시 실행하도록 백엔드를 재시작합니다. 동봉된 `.models.example`은 이미 두 키 모두 `200000`입니다.
 
+기존 `.models`에 이전 기본값 `131072`가 남아 있으면 로드 시 `200000`으로 자동 마이그레이션됩니다. 그 외 하한 미만 값은 자동 수정되지 않고 부팅 게이트가 거부합니다.
+
 > 로컬 `.env`가 아직 `100000`이라면, 서버는 `STARTUP ABORTED: MAIN_LLM_MAX_TOKEN = 100000 is below the minimum 200000 (200K); agent startup is blocked`와 함께 시작을 거부합니다. 실행 전에 `>= 200000`로 올리세요.
 
 ### 증상, 원인, 해결
