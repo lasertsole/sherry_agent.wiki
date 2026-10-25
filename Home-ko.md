@@ -13,6 +13,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [경험 체계 아키텍처](experience-ko) | `wiki/experience` |
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
 | [GraphRAG 경로 쿼리](graph-rag-ko) | `wiki/graph-rag` |
+| [🔁 LLM 재시도 예산과 카운트](llm-retry-ko) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 그래프 계층](llm-wiki-ko) | `wiki/llm-wiki` |
 | [⏳ 장시간 실행 작업: TaskFlow, 예산, 데드라인, 메모리, 연속성](long-running-tasks-ko) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow 엔진 — DAG, 재시도, 예산, 데드라인과 보드](long-running-tasks-engine-ko) | `wiki/long-running-tasks/engine` |
@@ -37,7 +38,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🧭 Summarization 트리거 — 라이프사이클 T1–T5와 오버플로 라우팅](summarization-triggers-ko) | `wiki/summarization/triggers` |
 | [위협 모델](threat-model-ko) | `wiki/threat-model` |
 | [Session Token 예산](token-budget-ko) | `wiki/token-budget` |
-| [🛡️ 128K MAX_TOKEN 가드](token-guard-ko) | `wiki/token-guard` |
+| [🛡️ 200K MAX_TOKEN 가드](token-guard-ko) | `wiki/token-guard` |
 | [🛡️ 적용, 엔드포인트, 프런트엔드](token-guard-enforcement-ko) | `wiki/token-guard/enforcement` |
 | [🧵 도구 병렬 안전](tool-parallel-safety-ko) | `wiki/tool-parallel-safety` |
 | [턴 실행 내역 접기](turn-fold-ko) | `wiki/turn-fold` |

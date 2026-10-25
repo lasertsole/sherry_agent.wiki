@@ -13,6 +13,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [経験システムアーキテクチャ](experience-ja) | `wiki/experience` |
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
+| [🔁 LLM リトライ予算とカウント](llm-retry-ja) | `wiki/llm-retry` |
 | [🧠 LLM Wiki グラフ層](llm-wiki-ja) | `wiki/llm-wiki` |
 | [⏳ 長時間タスク：TaskFlow、予算、締め切り、記憶、継続性](long-running-tasks-ja) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow エンジン — DAG、再試行、予算、締め切りとボード](long-running-tasks-engine-ja) | `wiki/long-running-tasks/engine` |
@@ -37,7 +38,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🧭 Summarization トリガー — ライフサイクル T1–T5 とオーバーフロー判定](summarization-triggers-ja) | `wiki/summarization/triggers` |
 | [脅威モデル](threat-model-ja) | `wiki/threat-model` |
 | [Session Token 予算](token-budget-ja) | `wiki/token-budget` |
-| [🛡️ 128K MAX_TOKEN ガード](token-guard-ja) | `wiki/token-guard` |
+| [🛡️ 200K MAX_TOKEN ガード](token-guard-ja) | `wiki/token-guard` |
 | [🛡️ 適用、エンドポイント、フロントエンド](token-guard-enforcement-ja) | `wiki/token-guard/enforcement` |
 | [🧵 ツール並列安全](tool-parallel-safety-ja) | `wiki/tool-parallel-safety` |
 | [ターン実行履歴の折りたたみ](turn-fold-ja) | `wiki/turn-fold` |

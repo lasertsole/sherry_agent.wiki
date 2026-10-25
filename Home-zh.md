@@ -13,6 +13,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [经验体系架构](experience-zh) | `wiki/experience` |
 | [🛡️ 文件写入安全](file-safety-zh) | `wiki/file-safety` |
 | [GraphRAG 路径查询](graph-rag-zh) | `wiki/graph-rag` |
+| [🔁 LLM 重试预算与计数](llm-retry-zh) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 图层](llm-wiki-zh) | `wiki/llm-wiki` |
 | [⏳ 长时任务：TaskFlow、预算、截止时间、记忆与连续性](long-running-tasks-zh) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow 引擎 — DAG、重试、预算、截止时间与面板](long-running-tasks-engine-zh) | `wiki/long-running-tasks/engine` |
@@ -37,7 +38,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🧭 摘要压缩触发 — 生命周期 T1–T5 与溢出路由](summarization-triggers-zh) | `wiki/summarization/triggers` |
 | [威胁模型](threat-model-zh) | `wiki/threat-model` |
 | [Session Token 预算](token-budget-zh) | `wiki/token-budget` |
-| [🛡️ 128K MAX_TOKEN 强制闸门](token-guard-zh) | `wiki/token-guard` |
+| [🛡️ 200K MAX_TOKEN 强制闸门](token-guard-zh) | `wiki/token-guard` |
 | [🛡️ 执法、接口与前端](token-guard-enforcement-zh) | `wiki/token-guard/enforcement` |
 | [🧵 工具并行安全](tool-parallel-safety-zh) | `wiki/tool-parallel-safety` |
 | [轮次执行历史折叠](turn-fold-zh) | `wiki/turn-fold` |

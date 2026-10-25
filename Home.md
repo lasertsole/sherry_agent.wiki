@@ -13,6 +13,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [Experience System Architecture](experience) | `wiki/experience` |
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
 | [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
+| [🔁 LLM Retry Budget & Counting](llm-retry) | `wiki/llm-retry` |
 | [🧠 LLM Wiki Graph Layer](llm-wiki) | `wiki/llm-wiki` |
 | [⏳ Long-Running Tasks: TaskFlow, Budgets, Deadlines, Memory & Continuity](long-running-tasks) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow Engine — DAG, Retry, Budget, Deadline & Board](long-running-tasks-engine) | `wiki/long-running-tasks/engine` |
@@ -37,7 +38,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🧭 Summarization Triggers — Lifecycle T1–T5 & Overflow Routing](summarization-triggers) | `wiki/summarization/triggers` |
 | [Threat Model](threat-model) | `wiki/threat-model` |
 | [Session Token Budget](token-budget) | `wiki/token-budget` |
-| [🛡️ 128K MAX_TOKEN Guard](token-guard) | `wiki/token-guard` |
+| [🛡️ 200K MAX_TOKEN Guard](token-guard) | `wiki/token-guard` |
 | [🛡️ Enforcement, API & Frontend](token-guard-enforcement) | `wiki/token-guard/enforcement` |
 | [🧵 Tool Parallel Safety](tool-parallel-safety) | `wiki/tool-parallel-safety` |
 | [Turn History Folding](turn-fold) | `wiki/turn-fold` |
