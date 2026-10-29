@@ -41,6 +41,5 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🛡️ 200K MAX_TOKEN ガード](token-guard-ja) | `wiki/token-guard` |
 | [🛡️ 適用、エンドポイント、フロントエンド](token-guard-enforcement-ja) | `wiki/token-guard/enforcement` |
 | [🧵 ツール並列安全](tool-parallel-safety-ja) | `wiki/tool-parallel-safety` |
-| [ターン実行履歴の折りたたみ](turn-fold-ja) | `wiki/turn-fold` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)

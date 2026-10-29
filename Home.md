@@ -41,6 +41,5 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🛡️ 200K MAX_TOKEN Guard](token-guard) | `wiki/token-guard` |
 | [🛡️ Enforcement, API & Frontend](token-guard-enforcement) | `wiki/token-guard/enforcement` |
 | [🧵 Tool Parallel Safety](tool-parallel-safety) | `wiki/tool-parallel-safety` |
-| [Turn History Folding](turn-fold) | `wiki/turn-fold` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)

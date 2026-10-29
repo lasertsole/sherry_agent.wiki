@@ -41,6 +41,5 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🛡️ 200K MAX_TOKEN 强制闸门](token-guard-zh) | `wiki/token-guard` |
 | [🛡️ 执法、接口与前端](token-guard-enforcement-zh) | `wiki/token-guard/enforcement` |
 | [🧵 工具并行安全](tool-parallel-safety-zh) | `wiki/tool-parallel-safety` |
-| [轮次执行历史折叠](turn-fold-zh) | `wiki/turn-fold` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)
