@@ -10,9 +10,14 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🔎 Code Intel: Four-Layer Code Retrieval for Subagents](code-intel) | `wiki/code-intel` |
 | [🧭 Context Governance: Persistence, Eviction, Slices & Overflow Clip](context-governance) | `wiki/context-governance` |
 | [🗜️ Eviction, Media & Overflow](context-governance-eviction) | `wiki/context-governance/eviction` |
+| [🧱 Stable System Prompt & the Reminder Layer](context-governance-system-reminder) | `wiki/context-governance/system-reminder` |
+| [🔧 Tool-Result Enrichment Queue](context-governance-tool-result-enrichment) | `wiki/context-governance/tool-result-enrichment` |
+| [Evaluations](evals) | `wiki/evals` |
+| [SWE-Bench (host harness)](evals-swe-bench) | `wiki/evals/SWE-Bench` |
 | [Experience System Architecture](experience) | `wiki/experience` |
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
 | [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
+| [Composer Input Triggers](input-triggers) | `wiki/input-triggers` |
 | [🔁 LLM Retry Budget & Counting](llm-retry) | `wiki/llm-retry` |
 | [🧠 LLM Wiki Graph Layer](llm-wiki) | `wiki/llm-wiki` |
 | [⏳ Long-Running Tasks: TaskFlow, Budgets, Deadlines, Memory & Continuity](long-running-tasks) | `wiki/long-running-tasks` |
@@ -28,6 +33,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🔁 Runaway-Loop Prevention: Guards, Breakers & Crash Gating](loop-prevention) | `wiki/loop-prevention` |
 | [Plan-Then-Execute Plan Mode](plan-mode) | `wiki/plan-mode` |
 | [🧰 Programmatic Tool Calling (PTC)](ptc) | `wiki/ptc` |
+| [Live-Stream Safety Filter](safety-filter) | `wiki/safety-filter` |
 | [🛡️ Tool Sandbox: Terminal, Python REPL & PTC](sandbox) | `wiki/sandbox` |
 | [🧱 Isolation Capabilities & Precedence](sandbox-isolation) | `wiki/sandbox/isolation` |
 | [Session Memory Architecture (SESSION Plan)](session-memory) | `wiki/session_memory` |

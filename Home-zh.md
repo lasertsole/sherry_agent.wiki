@@ -10,9 +10,14 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🔎 Code Intel：面向子代理的四层代码检索](code-intel-zh) | `wiki/code-intel` |
 | [🧭 上下文治理：持久化、驱逐、切片与溢出裁剪](context-governance-zh) | `wiki/context-governance` |
 | [🗜️ 驱逐、媒体与溢出](context-governance-eviction-zh) | `wiki/context-governance/eviction` |
+| [🧱 稳定系统提示词与提醒层](context-governance-system-reminder-zh) | `wiki/context-governance/system-reminder` |
+| [🔧 工具结果增强队列](context-governance-tool-result-enrichment-zh) | `wiki/context-governance/tool-result-enrichment` |
+| [评测](evals-zh) | `wiki/evals` |
+| [SWE-Bench（host harness）](evals-swe-bench-zh) | `wiki/evals/SWE-Bench` |
 | [经验体系架构](experience-zh) | `wiki/experience` |
 | [🛡️ 文件写入安全](file-safety-zh) | `wiki/file-safety` |
 | [GraphRAG 路径查询](graph-rag-zh) | `wiki/graph-rag` |
+| [输入框触发器](input-triggers-zh) | `wiki/input-triggers` |
 | [🔁 LLM 重试预算与计数](llm-retry-zh) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 图层](llm-wiki-zh) | `wiki/llm-wiki` |
 | [⏳ 长时任务：TaskFlow、预算、截止时间、记忆与连续性](long-running-tasks-zh) | `wiki/long-running-tasks` |
@@ -28,6 +33,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🔁 失控循环防护：护栏、熔断器与崩溃门控](loop-prevention-zh) | `wiki/loop-prevention` |
 | [Plan-Then-Execute 计划模式](plan-mode-zh) | `wiki/plan-mode` |
 | [🧰 程序化工具调用（PTC）](ptc-zh) | `wiki/ptc` |
+| [直播安全过滤器](safety-filter-zh) | `wiki/safety-filter` |
 | [🛡️ 工具沙箱：terminal、python_repl 与 PTC](sandbox-zh) | `wiki/sandbox` |
 | [🧱 隔离能力与优先级](sandbox-isolation-zh) | `wiki/sandbox/isolation` |
 | [会话级内存架构（SESSION 计划）](session-memory-zh) | `wiki/session_memory` |

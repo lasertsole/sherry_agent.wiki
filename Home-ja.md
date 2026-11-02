@@ -10,9 +10,14 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🔎 Code Intel：サブエージェントのための四層コード検索](code-intel-ja) | `wiki/code-intel` |
 | [🧭 コンテキスト統治：永続化、退避、スライス、オーバーフロー・クリップ](context-governance-ja) | `wiki/context-governance` |
 | [🗜️ 退避、メディア、オーバーフロー](context-governance-eviction-ja) | `wiki/context-governance/eviction` |
+| [🧱 安定したシステムプロンプトとリマインダー層](context-governance-system-reminder-ja) | `wiki/context-governance/system-reminder` |
+| [🔧 ツール結果エンリッチメントキュー](context-governance-tool-result-enrichment-ja) | `wiki/context-governance/tool-result-enrichment` |
+| [評価](evals-ja) | `wiki/evals` |
+| [SWE-Bench（host harness）](evals-swe-bench-ja) | `wiki/evals/SWE-Bench` |
 | [経験システムアーキテクチャ](experience-ja) | `wiki/experience` |
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
+| [コンポーザー入力トリガー](input-triggers-ja) | `wiki/input-triggers` |
 | [🔁 LLM リトライ予算とカウント](llm-retry-ja) | `wiki/llm-retry` |
 | [🧠 LLM Wiki グラフ層](llm-wiki-ja) | `wiki/llm-wiki` |
 | [⏳ 長時間タスク：TaskFlow、予算、締め切り、記憶、継続性](long-running-tasks-ja) | `wiki/long-running-tasks` |
@@ -28,6 +33,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🔁 暴走ループ防止：ガード、ブレーカー、クラッシュゲーティング](loop-prevention-ja) | `wiki/loop-prevention` |
 | [Plan-Then-Execute プランモード](plan-mode-ja) | `wiki/plan-mode` |
 | [🧰 プログラム的ツール呼び出し（PTC）](ptc-ja) | `wiki/ptc` |
+| [ライブ配信の安全フィルター](safety-filter-ja) | `wiki/safety-filter` |
 | [🛡️ ツールサンドボックス: terminal、python_repl、PTC](sandbox-ja) | `wiki/sandbox` |
 | [🧱 分離機能と優先順位](sandbox-isolation-ja) | `wiki/sandbox/isolation` |
 | [セッションメモリ設計（SESSION プラン）](session-memory-ja) | `wiki/session_memory` |

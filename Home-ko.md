@@ -10,9 +10,14 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🔎 Code Intel: 서브에이전트를 위한 4계층 코드 검색](code-intel-ko) | `wiki/code-intel` |
 | [🧭 컨텍스트 거버넌스: 영속화, 축출, 슬라이스와 오버플로 클립](context-governance-ko) | `wiki/context-governance` |
 | [🗜️ 축출, 미디어, 오버플로](context-governance-eviction-ko) | `wiki/context-governance/eviction` |
+| [🧱 안정적인 시스템 프롬프트와 리마인더 층](context-governance-system-reminder-ko) | `wiki/context-governance/system-reminder` |
+| [🔧 도구 결과 보강 큐](context-governance-tool-result-enrichment-ko) | `wiki/context-governance/tool-result-enrichment` |
+| [평가](evals-ko) | `wiki/evals` |
+| [SWE-Bench(host harness)](evals-swe-bench-ko) | `wiki/evals/SWE-Bench` |
 | [경험 체계 아키텍처](experience-ko) | `wiki/experience` |
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
 | [GraphRAG 경로 쿼리](graph-rag-ko) | `wiki/graph-rag` |
+| [컴포저 입력 트리거](input-triggers-ko) | `wiki/input-triggers` |
 | [🔁 LLM 재시도 예산과 카운트](llm-retry-ko) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 그래프 계층](llm-wiki-ko) | `wiki/llm-wiki` |
 | [⏳ 장시간 실행 작업: TaskFlow, 예산, 데드라인, 메모리, 연속성](long-running-tasks-ko) | `wiki/long-running-tasks` |
@@ -28,6 +33,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🔁 런어웨이 루프 방지: 가드, 브레이커, 크래시 게이팅](loop-prevention-ko) | `wiki/loop-prevention` |
 | [Plan-Then-Execute 플랜 모드](plan-mode-ko) | `wiki/plan-mode` |
 | [🧰 프로그래매틱 도구 호출(PTC)](ptc-ko) | `wiki/ptc` |
+| [라이브 안전 필터](safety-filter-ko) | `wiki/safety-filter` |
 | [🛡️ 도구 샌드박스: terminal, python_repl, PTC](sandbox-ko) | `wiki/sandbox` |
 | [🧱 격리 기능과 우선순위](sandbox-isolation-ko) | `wiki/sandbox/isolation` |
 | [세션 메모리 아키텍처(SESSION 플랜)](session-memory-ko) | `wiki/session_memory` |

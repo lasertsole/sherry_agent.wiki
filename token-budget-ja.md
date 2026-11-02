@@ -23,7 +23,15 @@
 - `PUT /sessions/budget` で上限を設定（`null` で解除、`0` は無制限）。ターン
   実行中の変更は `TOKEN_BUDGET_CAP_PENDING` に PARK され、ターン境界で
   promote されます（thinking/model コントロールと同じ）。
-- `GET /sessions/budget` は `{cap, used, cost, limited, pending}`。
+- `GET /sessions/budget` は `{cap, session_cap, default_cap, inherited, used, cost, limited, pending}`
+  を返します。`cap` は次のターンに実際に適用される上限（継承した既定値を含む）、
+  `session_cap` はセッション自身の選択（`null` は未設定、`0` は明示的な無制限）、
+  `inherited` は `default_cap` を継承しているかどうかです。
+- 上限を設定していないセッションは `sherry.jsonc` の `TOKEN_BUDGET_DEFAULT_CAP`
+  を継承します（0 は無制限で、出荷時の既定値）。セッション自身の値が常に優先される
+  ため、`0` にすると明示的な無制限となり、正の既定値で復活することはありません。
+  `null` は継承に戻します。この値はプロセスごとに 1 回だけ読み込みます
+  （ファイルは再起動後に反映）。モデル呼び出しごとの経路にあるためです。
 - `POST /sessions/budget/reset` は `TOKEN_BUDGET_USED` /
   `TOKEN_BUDGET_COST` / `TOKEN_BUDGET_LIMITED` をクリアし、上限は保持。
 - `TOKEN_BUDGET_USED` / `TOKEN_BUDGET_COST` はターンを跨いで累積し、mem + DB
@@ -32,7 +40,7 @@
 - `budget_warning` は `MODEL_PRICING["budget_warn_threshold"]`（0.80）で 1 回、
   `budget_limited` は上限初到達時に 1 回、WS へ best-effort で送られます。
 
-- システム設定 → Token 予算 タブ（`TokenBudgetPanel.vue`）で開いているセッションの上限を編集し、使用量をリセットできます。シェルのアクティブセッションに追従し、セッションがない場合は空状態を表示します。
+- **Token 予算** はセッション単位の右パネル タブ（`TokenBudgetPanel.vue`、右パネル →「現在のセッション」）で、その会話の上限を編集し使用量をリセットします。入口はコンテキスト指標のポップオーバー下部です。上限がアプリ設定の継承かこのセッション専用かを表示し、上限欄を空にして保存すると無制限になります。タブのペイロードにセッションがない場合のみ空状態を表示します。
 ## 🧮 価格の解決
 
 価格表は `.models` でユーザーが設定します：
@@ -59,12 +67,31 @@ key/value エディタでも扱えます。既存ファイルに表がなけれ�
 
 上限は token のみで判定し、この推定値には依存しません。
 
+## 🧮 ターンごとの予算（メイン + サブエージェント）
+
+`TOKEN_BUDGET_TURN_CAP` は現在のターンの任意上限です。`TokenBudget` は
+`before_agent` で turn id を発行し、`TOKEN_BUDGET_TURN_USED`、
+`TOKEN_BUDGET_TURN_MAIN_USED`、`TOKEN_BUDGET_TURN_CHILD_USED`、
+`TOKEN_BUDGET_TURN_COST`、`TOKEN_BUDGET_TURN_LIMITED` をリセットします。各子は
+spawn 時に `TOKEN_BUDGET_PARENT = {session_id, turn_id}` を持ち、孫以下は親の既存
+の帰属を継承します（直接の親を新しいルートにはしません）。`ChildTokenBudget` が
+その使用量をルート親の SESSION カウンタへ（常に）、同じターン中なら turn カウンタ
+へ加算します。したがって turn の合計はメイン + 全階層の子孫で、session の
+`used/cost` にも全子孫が含まれます。
+
+`GET /sessions/budget` は `turn_cap`、`session_turn_cap`、`default_turn_cap`、
+`inherited_turn`、`turn_used`、`turn_main_used`、`turn_child_used`、
+`turn_cost`、`turn_limited`、`turn_pending` も返します。未設定なら
+`sherry.jsonc` の `TOKEN_BUDGET_DEFAULT_TURN_CAP` を継承し、
+`PUT /sessions/budget` は `cap` と `turn_cap` を同時に受け付けます（各 `null` は
+解除、`0` は明示的な無制限）。リセットは両方のカウンタを消し、両方の上限は保持します。
+
 ## 🌐 HTTP API
 
 | Method | Path | Body / query |
 | :--- | :--- | :--- |
 | `GET` | `/sessions/budget` | `?session_id=<sid>` |
-| `PUT` | `/sessions/budget` | `{session_id, cap: int \| null}` |
+| `PUT` | `/sessions/budget` | `{session_id, cap?: int \| null, turn_cap?: int \| null}` |
 | `POST` | `/sessions/budget/reset` | `{session_id}` |
 
 ## 🧪 テスト

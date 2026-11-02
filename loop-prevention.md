@@ -13,7 +13,7 @@ Two design rules run through every guard below:
 1. **Degrade, never crash.** Protection never takes the process down: background services *stop*, turns *end gracefully*, and the boot gate *narrows the footprint* to HTTP-only mode.
 2. **Always leave a hatch.** Every breaker has a documented manual reset (REST endpoint, state-file delete, or process restart).
 
-**Source of truth:** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `models/LLMs/provider_repetition_penalty.py`, `config/models_settings.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
+**Source of truth:** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/delegation_pressure/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `models/LLMs/provider_repetition_penalty.py`, `config/models_settings.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
 
 ## 🎯 Overview & Threat Model
 
@@ -21,7 +21,7 @@ Two design rules run through every guard below:
 |---|---|---|
 | **Text death loop** (one model call) | Same sentence / character run streamed forever | Per-family sampling penalty (`frequency_penalty` / `presence_penalty`) → `OutputRepetitionGuard` (worker) + `RepetitionGuardWrapper` (main-agent stream) |
 | **Tool pathology loop** (one turn) | Same failing tool call, ping-pong pairs, argument churn | `ToolGuardrails`: 5 pathologies → WARN → BLOCK → HALT, with recovery mode |
-| **Unbounded turn** | Model/tool calls never stop | `IterationBudget` (90 main / 90 executor / 60 other workers, combined calls) |
+| **Unbounded turn** | Model calls never stop | `IterationBudget` (90 main / 90 executor / 60 other workers; model calls only — tool results are free) |
 | **Truncation retry spiral** | A `max_tokens`-truncated tool call executes as garbage → error → the model re-issues it, burning iterations | `MaxTokensBoostMiddleware`: bounded in-middleware re-call (3 retries, capped boost, +0 budget) |
 | **Overflow retry spiral** | An oversized context is rejected → compression fires → the compacted context still overflows → the provider errors again | `Summarization`: no-LLM overflow tail clip first, then the existing overflow route, then forced recovery |
 | **Stuck turn** | No progress for minutes (hung tool, wedged loop) | `HeartbeatStaleness` watchdog → `HeartbeatTimeoutError` |
@@ -60,7 +60,11 @@ Details that matter:
 
 ### Turn level: `IterationBudget`
 
-Counts model calls and tool calls **combined** per turn. Main agent and the executor subagent 90, other worker agents 60 (base default 50). An exhausted model call returns a terminal AIMessage; an exhausted tool call returns an error ToolMessage so the model can wrap up instead of dying mid-loop. Internal completion-notification turns are exempt (they don't pay iterations). Counters (`iteration_budget` / `iteration_budget_used`) reset every turn.
+Counts **model calls** per turn, one unit each. A tool-call pair costs exactly one unit: the model call that produced the calling `AIMessage`; its `ToolMessage` result is free. `HumanMessage` / `SystemMessage` / injected system reminders never charge on their own — only the next model call does. Main agent and the executor subagent 90, other worker agents 60 (base default 50). An exhausted model call returns a terminal AIMessage **instead of calling the model**, so a tool call already requested by the last budgeted AIMessage still runs and its pair stays intact. Internal completion-notification turns are exempt (they don't pay iterations). Counters (`iteration_budget` / `iteration_budget_used`) reset every turn.
+
+### Turn level: `DelegationPressureGate` (main agent only)
+
+Installed on the MAIN agent and never on a subagent (the child builder does not add it, and `_active` rejects `:subagent:`/`:swarm:` sessions). It counts READ/exploration tool calls cumulatively within one turn: at **7** it injects one `<system-reminder source="delegation_pressure">` warning through its own mid-turn `abefore_model` path; at **14** it injects the escalated system-reminder with stronger language. Tools remain available at both levels — the gate advises, never blocks (browser debugging tools are excluded from counting). A successful accepted/pending `sessions_spawn` resets the counter so the main agent can inspect/verify and a later 7/14 cycle re-arms; a failed spawn does not reset. Writes alone do not reset it, and every graph invocation inside the turn accumulates until the spawn or `after_agent` resets. The env `SHERRY_EVAL_DELEGATION_PRESSURE=1` remains the explicit eval-arm selector; the product main chain always includes the gate.
 
 ### Turn level: `MaxTokensBoostMiddleware`, tool-call truncation recovery
 
@@ -282,7 +286,7 @@ as messages the user wrote.
 | Guard | Altitude | State home | Reset when |
 |---|---|---|---|
 | `ToolGuardrails` | Turn (tool calls) | `state_register_mem` (`tool_guardrail_state`) | Every turn (`before_agent`) |
-| `IterationBudget` | Turn (call count) | `state_register_mem` | Every turn |
+| `IterationBudget` | Turn (model-call count) | `state_register_mem` | Every turn |
 | `MaxTokensBoostMiddleware` | Model call (truncation) | `request.model_settings` + `is_stream_turn` flag | Per turn; flag cleared in `_cleanup` |
 | `OutputRepetitionGuard` | Turn + session (text) | 6 session keys | Halt flag per turn; hash history per session (released on subagent teardown) |
 | `RepetitionGuardWrapper` | Stream call (text) | In-flight + halt key | Per model call |
