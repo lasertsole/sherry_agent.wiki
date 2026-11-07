@@ -37,7 +37,7 @@
 4. `write_file` 的先读后写许可证——已存在的文件只能被读过它的会话覆盖（见下文对应小节）。
 5. `sweep_stale_temp_files`——`kill -9` 的残留由下一次写入该目录时清扫。
 6. 隔离子代理工作区——可选的 git worktree，改动在锁下合并回主树，冲突被如实报告。
-7. Shadow git 快照——每轮第一次写入把项目快照到 `.sherry/shadow-git`；用户的 `.git` 完全不被触碰。
+7. Shadow git 快照——每轮第一次写入把项目快照到全局 `APP_HOME/checkpoints/store`；用户的 `.git` 完全不被触碰。
 
 ## 🧱 各层机制
 
@@ -70,11 +70,11 @@
 
 ## 🔒 Shadow git 快照（原 git 就绪门已移除）
 
-绑定项目目录**不再**被初始化成仓库：sherry 不在用户 `.git` 里执行 `git init` / `add` / `commit` / `reset` / `checkout` / worktree。每轮第一次写入时，`shadow_git.ensure_checkpoint()`（write_file、patch_file、terminal、python_repl）通过 `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` 隔离，把项目快照到 `.sherry/shadow-git/`。快照是 fail-open 的：store 坏了只记 warning，写入继续。
+绑定项目目录**不再**被初始化成仓库：sherry 不在用户 `.git` 里执行 `git init` / `add` / `commit` / `reset` / `checkout` / worktree。每轮第一次写入时，`shadow_git.ensure_checkpoint()`（write_file、patch_file、terminal、python_repl）通过 `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` 隔离，把项目快照到共享 bare store `APP_HOME/checkpoints/store`（每个项目一条 `refs/sherry/<hash>` 分支）。快照是 fail-open 的：store 坏了只记 warning，写入继续。
 
-store 是一条 `refs/heads/main` 的 `commit-tree` 快照链；`info/exclude` 在 `git add -A` 之前写入密钥、体积目录和 shadow store 自身的排除规则，只保留**最新**的 `SHADOW_GIT["max_snapshots"]`（100）个——store 按项目根共享（含子代理），名额过小时并发扇出会把它压到最近一两步。100 是历史部分的软上限：每轮第一个快照会记下该轮的 floor（被替换掉的链尖），剪枝绝不越过仍生效的 floor（一次扇出或一次编辑消息的回滚都可能在一轮内产生超过 100 个提交），轮次结束后多保留的部分随之释放。旧的一端用 `git replace --graft` 丢弃，存活提交（含链尖）的哈希保持不变。编辑消息时把工作区回滚到被编辑轮的 floor，并删除该轮新建的文件；该轮没有快照就没有 floor，编辑照常进行、文件不动。恢复前先拍 `pre-restore` 快照（撤销的撤销），支持单文件或整棵树；该恢复仅供内部使用——面向 agent 的 `checkpoint` 工具与面板的回退路由均已移除。侧栏 git graph 读取这条快照链（分支标签 `checkpoint`），不再读用户历史。
+共享 store 为每个项目保存一条 `refs/sherry/<hash>` 的 `commit-tree` 快照链；store 的 `info/exclude` 在 `git add -A` 之前写入密钥、体积目录的排除规则，每条链只保留**最新**的 `SHADOW_GIT["max_snapshots"]`（100）个——链按项目根共享（含子代理），名额过小时并发扇出会把它压到最近一两步。100 是历史部分的软上限：每轮第一个快照会记下该轮的 floor（被替换掉的链尖），剪枝绝不越过仍生效的 floor（一次扇出或一次编辑消息的回滚都可能在一轮内产生超过 100 个提交），轮次结束后多保留的部分随之释放。旧的一端用 `git replace --graft` 丢弃，存活提交（含链尖）的哈希保持不变。编辑消息时把工作区回滚到被编辑轮的 floor，并删除该轮新建的文件；该轮没有快照就没有 floor，编辑照常进行、文件不动。恢复前先拍 `pre-restore` 快照（撤销的撤销），支持单文件或整棵树；该恢复仅供内部使用——面向 agent 的 `checkpoint` 工具与面板的回退路由均已移除。侧栏 git graph 读取这条快照链（分支标签 `checkpoint`），不再读用户历史。
 
-读取路径不设门，非 git 目录也是正常结果。shadow store 随项目走（clone 也会带上）；`SHADOW_GIT["enabled"]=False` 时所有钩子退化为 no-op。 `SHADOW_GIT["store_dir"]`（或 `SHERRY_SHADOW_GIT_DIR`）可把 store 移到项目之外；eval harness 使用 run 级目录，实例 checkout 里不会出现 `.sherry`。`wait_for_idle()` 与 `freeze()` 是它的 teardown 屏障：先等正在写的快照结束，再阻止迟到的写者，然后才 revert。
+读取路径不设门，非 git 目录也是正常结果。shadow store 是全局的（不在项目内，因此不会随 clone 走）；`SHADOW_GIT["enabled"]=False` 时所有钩子退化为 no-op。 `SHADOW_GIT["store_dir"]`（或 `SHERRY_SHADOW_GIT_DIR`）可把共享 store 指到别处；eval harness 使用 run 级目录，实例之间不会共享快照。`wait_for_idle()` 与 `freeze()` 是它的 teardown 屏障：先等正在写的快照结束，再阻止迟到的写者，然后才 revert。
 
 ## 📖 先读后写许可证
 
@@ -107,7 +107,7 @@ store 是一条 `refs/heads/main` 的 `commit-tree` 快照链；`info/exclude` �
 - **未跟踪文件**逐个复制：`git stash create` 从不携带它们，少了这一步子代理就看不到用户刚建的文件；
 - 只有 git 真正忽略的路径才会被物化；缓存（`node_modules`、`.git`、`.venv`、`__pycache__`、`dist`、`build` 等）既不复制也不合并。
 
-基线不是用户仓库的提交，而是项目的 **shadow 检查点**：拒入规则写在 `.sherry/shadow-git/info/exclude`，worktree 注册在 shadow store 中，不创建 `.git`，也不写 `.sherry-isolation-repo` 标记。sherry 永不 push、不加 remote、不改写用户历史。
+基线不是用户仓库的提交，而是项目的 **shadow 检查点**：拒入规则写在共享 store 的 `info/exclude`，worktree 注册在 shadow store 中，不创建 `.git`，也不写 `.sherry-isolation-repo` 标记。sherry 永不 push、不加 remote、不改写用户历史。
 
 经物化链接的读取仍算隔离内部：`resolve_external_path` 只豁免该运行清单里记录过的路径，所以树内 `src/…` 不会触发 HITL「外部文件」审批，而树外任意软链依然会问。
 
@@ -150,6 +150,26 @@ store 是一条 `refs/heads/main` 的 `commit-tree` 快照链；`info/exclude` �
 
 **rename 之后的目录 `fsync`** 没有启用。本机实测（f2fs）：一次写入带目录 `fsync` 为 1.34 ms，不带为 0.52 ms——写路径的 2.6 倍，绝对值约每个文件 0.8 ms。它买到的东西很窄：文件数据本就已 `fsync`，掉电绝不会留下撕裂文件——只可能让一次编辑静默退回先前内容，而主流编辑器同样如此。进程崩溃则完全不需要它：页缓存还在。如果某个部署将来承诺"已确认的写入必须挺过掉电"，它就是开关后的一行代码。
 
+## 📏 超大文件
+
+`read_file` 过去会把整个文件读进堆（再解码、再切行），最后才从中挑出 500 行——
+200 MB 的日志会全程驻留内存，token 预算只在**结果生成之后**才生效。现在有三道
+闸门，按调用顺序拦截：
+
+- **schema 闸门**：`file_path` 校验器在任何 `open`/`stat` 之前拒绝二进制扩展名
+  （`.zip` / `.exe` / `.db` / …）和会阻塞的设备路径（`/dev/zero` …）；拒绝文案会
+  传给模型（字段级错误，agent 的 tool node 不会把它过滤成空白提示）。
+- **整读拒绝**：文件达到 `TOOLS_TIMEOUTS["read_file_max_whole_read_bytes"]`
+  （256 KiB）且调用方没有要求范围读（`offset=1` + 默认 limit）时直接拒绝，返回
+  文件大小和 offset/limit 提示；同一文件的范围读永远不被拒绝。
+- **流式读取**：达到 `read_file_fast_path_threshold_bytes`（10 MiB）时，读取器按
+  `read_file_stream_chunk_bytes`（64 KiB）分块扫描，用增量解码器处理跨块的
+  多字节字符，数完每一行以保证精确的 `total_lines`，只保留请求窗口（外加一行
+  被裁断的行首），峰值内存是 O(块 + 窗口) 而不是 O(文件大小)。页面仍走同一个
+  `_window` token 预算；结果带 `oversized: true` / `truncated: true`，且
+  **不授予写许可**（分页视图不等于看过整个文件）。`truncated_by_token_cap`
+  区分“token 预算到顶”与“行窗口/文件尾到顶”。
+
 ## 🗂️ 资源文件与编码
 
 工具编辑的是**文本**，而许可证让这件事变成了承重结构：过去读一张 PNG 会给模型一屏
@@ -187,7 +207,7 @@ store 是一条 `refs/heads/main` 的 `commit-tree` 快照链；`info/exclude` �
 | `agent/tools/pub_base/path_lock.py` | 进程内按路径锁注册表 |
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar、`file_write_lock`、`FileBusyError` |
 | `agent/tools/pub_base/read_state.py` | 先读后写许可证注册表 |
-| `agent/tools/pub_base/shadow_git.py` | 按项目的 shadow store、自动快照、恢复与快照历史读取 |
+| `agent/tools/pub_base/shadow_git.py` | 共享 shadow store + 每项目 ref、自动快照、恢复与快照历史读取 |
 | `agent/tools/subagent/isolation/worktree.py` | 脏基线、auto-init 与拒入清单、worktree 生命周期 |
 | `agent/tools/subagent/isolation/materialize.py` | 忽略/未跟踪路径物化 |
 | `agent/tools/subagent/isolation/tree.py` | 工作区 worktree、清单、销毁 |

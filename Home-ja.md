@@ -18,19 +18,21 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
 | [コンポーザー入力トリガー](input-triggers-ja) | `wiki/input-triggers` |
+| [🔁 LDW リプレイ](ldw-ja) | `wiki/ldw` |
 | [🔁 LLM リトライ予算とカウント](llm-retry-ja) | `wiki/llm-retry` |
 | [🧠 LLM Wiki グラフ層](llm-wiki-ja) | `wiki/llm-wiki` |
 | [⏳ 長時間タスク：TaskFlow、予算、締め切り、記憶、継続性](long-running-tasks-ja) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow エンジン — DAG、再試行、予算、締め切りとボード](long-running-tasks-engine-ja) | `wiki/long-running-tasks/engine` |
 | [🚦 判定ゲート — ステップ／フローが「完了」と言えるのは誰の判定か](long-running-tasks-gates-ja) | `wiki/long-running-tasks/gates` |
 | [📋 エビデンス台帳 — 検証監査トレイル](long-running-tasks-gates-evidence-ledger-ja) | `wiki/long-running-tasks/gates/evidence-ledger` |
-| [🚦 並行レーン — MAIN · SUBAGENT · NUDGE · NESTED](long-running-tasks-lanes-ja) | `wiki/long-running-tasks/lanes` |
+| [🚦 並行レーン — MAIN · SUBAGENT · BACKGROUND_REVIEW · NESTED](long-running-tasks-lanes-ja) | `wiki/long-running-tasks/lanes` |
 | [🧠 メモリと継続性](long-running-tasks-memory-ja) | `wiki/long-running-tasks/memory` |
 | [TaskFlow — DAG 依存関係を持つ永続的マルチステップタスクフロー](long-running-tasks-taskflow-ja) | `wiki/long-running-tasks/taskflow` |
 | [TaskFlow 上の計画・規律レイヤー](long-running-tasks-todolist-ja) | `wiki/long-running-tasks/todolist` |
 | [📦 TodoList データレイヤー — プラン、Boulder、台帳、todos.db](long-running-tasks-todolist-data-ja) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 強制レイヤー — E1–E7 とオーケストレーター規律](long-running-tasks-todolist-enforcement-ja) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 暴走ループ防止：ガード、ブレーカー、クラッシュゲーティング](loop-prevention-ja) | `wiki/loop-prevention` |
+| [パッケージ版デスクトップの起動信頼性](packaged-desktop-ja) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute プランモード](plan-mode-ja) | `wiki/plan-mode` |
 | [🧰 プログラム的ツール呼び出し（PTC）](ptc-ja) | `wiki/ptc` |
 | [ライブ配信の安全フィルター](safety-filter-ja) | `wiki/safety-filter` |

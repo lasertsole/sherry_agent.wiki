@@ -37,7 +37,7 @@
 4. `write_file` の読み取り先行ライセンス——既存ファイルを上書きできるのは、それを読んだセッションだけ（後述の専用節）。
 5. `sweep_stale_temp_files`——`kill -9` の置き土産は、そのディレクトリへの次の書き込みが掃除する。
 6. 隔離サブエージェントワークスペース——任意参加の git worktree。変更はロックの下でマージされ、衝突は報告される。
-7. Shadow git チェックポイント——各ターンの最初の書き込みでプロジェクトを `.sherry/shadow-git` にスナップショットし、ユーザーの `.git` には触れません。
+7. Shadow git チェックポイント——各ターンの最初の書き込みでプロジェクトをグローバルな `APP_HOME/checkpoints/store` にスナップショットし、ユーザーの `.git` には触れません。
 
 ## 🧱 各レイヤー
 
@@ -70,11 +70,11 @@
 
 ## 🔒 Shadow git チェックポイント（旧 git 準備ゲートは廃止）
 
-バインドされたプロジェクトは**もう**リポジトリに初期化されません。sherry はユーザーの `.git` で `git init` / `add` / `commit` / `reset` / `checkout` / worktree を実行しません。各ターンの最初の書き込みで `shadow_git.ensure_checkpoint()`（write_file、patch_file、terminal、python_repl）が `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` を分離し、`.sherry/shadow-git/` にスナップショットします。失敗しても書き込みは続行します（fail-open）。
+バインドされたプロジェクトは**もう**リポジトリに初期化されません。sherry はユーザーの `.git` で `git init` / `add` / `commit` / `reset` / `checkout` / worktree を実行しません。各ターンの最初の書き込みで `shadow_git.ensure_checkpoint()`（write_file、patch_file、terminal、python_repl）が `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` を分離し、共有 bare store `APP_HOME/checkpoints/store`（プロジェクトごとに `refs/sherry/<hash>` ブランチ）にスナップショットします。失敗しても書き込みは続行します（fail-open）。
 
-store は `refs/heads/main` の `commit-tree` チェーンです。`info/exclude` に秘密情報・大きなディレクトリ・shadow store 自身の除外を `git add -A` の前に書き、**最新**の `SHADOW_GIT["max_snapshots"]`（100）個だけ保持します——store はプロジェクトルート単位で全セッション（サブエージェント含む）が共有するため、枠が小さいと並行ファンアウトで直近 1〜2 ステップまで縮みました。100 は履歴部分のソフト上限です。各ターンの最初のスナップショットがそのターンの floor（置き換えたチェーンの先端）を記録し、剪枝は有効な floor を決して越えません（1 回のファンアウトや編集メッセージの巻き戻しが 1 ターンで 100 コミットを超えることがあります）。ターンが終わると超過分は解放されます。古い端は `git replace --graft` で切り落とすため、残るコミット（先端を含む）のハッシュは変わりません。メッセージ編集はワークスペースを編集したターンの floor まで巻き戻し、そのターンが作ったファイルを削除します。スナップショットのないターンには floor がなく、ファイルを触らずに編集だけが進みます。復元前に `pre-restore` スナップショットを取り（undo の undo）、単一ファイル/全体を復元できます。復元は内部専用です——エージェント向け `checkpoint` ツールとパネルのリセットルートは削除されました。git graph はこのチェーン（ブランチ表示 `checkpoint`）を読みます。
+共有 store はプロジェクトごとに `refs/sherry/<hash>` の `commit-tree` チェーンを持ちます。store の `info/exclude` に秘密情報・大きなディレクトリの除外を `git add -A` の前に書き、各チェーンは**最新**の `SHADOW_GIT["max_snapshots"]`（100）個だけ保持します——チェーンはプロジェクトルート単位で全セッション（サブエージェント含む）が共有するため、枠が小さいと並行ファンアウトで直近 1〜2 ステップまで縮みました。100 は履歴部分のソフト上限です。各ターンの最初のスナップショットがそのターンの floor（置き換えたチェーンの先端）を記録し、剪枝は有効な floor を決して越えません（1 回のファンアウトや編集メッセージの巻き戻しが 1 ターンで 100 コミットを超えることがあります）。ターンが終わると超過分は解放されます。古い端は `git replace --graft` で切り落とすため、残るコミット（先端を含む）のハッシュは変わりません。メッセージ編集はワークスペースを編集したターンの floor まで巻き戻し、そのターンが作ったファイルを削除します。スナップショットのないターンには floor がなく、ファイルを触らずに編集だけが進みます。復元前に `pre-restore` スナップショットを取り（undo の undo）、単一ファイル/全体を復元できます。復元は内部専用です——エージェント向け `checkpoint` ツールとパネルのリセットルートは削除されました。git graph はこのチェーン（ブランチ表示 `checkpoint`）を読みます。
 
-読み取りはゲートされず、非 git ディレクトリも正常な結果です。shadow store はプロジェクトと一緒に移動し、`SHADOW_GIT["enabled"]=False` で全フックが no-op になります。 `SHADOW_GIT["store_dir"]`（または `SHERRY_SHADOW_GIT_DIR`）で store をプロジェクト外へ移せます。eval harness は run 単位のディレクトリを使うため、インスタンスの checkout に `.sherry` は現れません。`wait_for_idle()` と `freeze()` が teardown のバリアで、進行中のスナップショットを待ち、遅れて来る書き込みを止めてから revert します。
+読み取りはゲートされず、非 git ディレクトリも正常な結果です。shadow store はグローバルで（プロジェクト内にないため clone にも付いてきません）、`SHADOW_GIT["enabled"]=False` で全フックが no-op になります。 `SHADOW_GIT["store_dir"]`（または `SHERRY_SHADOW_GIT_DIR`）で共有 store を別の場所へ向けられます。eval harness は run 単位のディレクトリを使うため、インスタンス同士でスナップショットを共有しません。`wait_for_idle()` と `freeze()` が teardown のバリアで、進行中のスナップショットを待ち、遅れて来る書き込みを止めてから revert します。
 
 ## 📖 読み取り先行ライセンス
 
@@ -107,7 +107,7 @@ store は `refs/heads/main` の `commit-tree` チェーンです。`info/exclude
 - **未追跡ファイル**は個別にコピーされます：`git stash create` は決してそれらを運ばないため、この段がなければ子はユーザーが今作ったファイルを見られません；
 - 物化されるのは git が実際に無視しているパスだけであり、キャッシュ（`node_modules`、`.git`、`.venv`、`__pycache__`、`dist`、`build` など）はコピーもマージもされません。
 
-ベースラインはユーザーリポジトリのコミットではなく、プロジェクトの **shadow チェックポイント** です。拒否パターンは `.sherry/shadow-git/info/exclude` にあり、worktree は shadow store に登録され、`.git` や `.sherry-isolation-repo` マーカーは作りません。sherry は決して push せず、リモートを追加せず、ユーザーの履歴を書き換えません。
+ベースラインはユーザーリポジトリのコミットではなく、プロジェクトの **shadow チェックポイント** です。拒否パターンは共有 store の `info/exclude` にあり、worktree は shadow store に登録され、`.git` や `.sherry-isolation-repo` マーカーは作りません。sherry は決して push せず、リモートを追加せず、ユーザーの履歴を書き換えません。
 
 物化リンクを経由する読み取りは隔離の内側のままです：`resolve_external_path` はその実行のマニフェストが記録したパスだけを免除するので、ツリー内の `src/…` は HITL の「外部ファイル」承認を起こさず、ツリー外への任意のシンボリックリンクは依然として確認を求めます。
 
@@ -150,6 +150,31 @@ store は `refs/heads/main` の `commit-tree` チェーンです。`info/exclude
 
 **rename 後のディレクトリ `fsync`** は有効化していません。本機（f2fs）での実測：書き込み 1 回はディレクトリ `fsync` 付きで 1.34 ms、なしで 0.52 ms——書き込み経路の 2.6 倍、絶対値で 1 ファイルあたり約 0.8 ms。買えるものは狭い：ファイルのデータはすでに `fsync` 済みなので、電源断が破れたファイルを残すことはなく——起き得るのは編集が以前の内容へ静かに戻ることだけで、これは主流のエディタも同じです。プロセスクラッシュには何も要りません：ページキャッシュが残ります。どこかの配備が「確認された書き込みは電源断を生き延びる」と約束するなら、フラグの後ろの 1 行です。
 
+## 📏 巨大ファイル
+
+`read_file` は以前、500 行を切り出す前にファイル全体を読み込み（デコードし、
+行に分割し）していました。200 MB のログが丸ごとヒープに載り、トークン上限は
+**応答が完成した後**にしか効きませんでした。現在は呼び出し順に三つの関門が
+あります:
+
+- **schema 関門** — `file_path` バリデータが `open`/`stat` の前にバイナリ拡張子
+  （`.zip` / `.exe` / `.db` / …）とブロックするデバイスパス（`/dev/zero` …）を
+  拒否します。拒否文はモデルに届きます（フィールド単位のエラーなので、agent の
+  tool node が空の「修正してください」に置き換えません）。
+- **全体読み込みの拒否** — `TOOLS_TIMEOUTS["read_file_max_whole_read_bytes"]`
+  （256 KiB）以上で、呼び出し側が範囲を指定していない（`offset=1` + 既定
+  limit）場合、サイズと offset/limit のヒントを返して拒否します。同じファイルの
+  範囲読み込みは決して拒否されません。
+- **ストリーミング** — `read_file_fast_path_threshold_bytes`（10 MiB）以上では
+  `read_file_stream_chunk_bytes`（64 KiB）単位で走査し、増分デコーダでチャンク
+  境界をまたぐマルチバイト文字を処理、改行をすべて数えて正確な `total_lines` を
+  得て、要求されたウィンドウ（＋切り詰めた行の先頭）だけを保持します。ピーク
+  メモリは O(チャンク + ウィンドウ) で、O(ファイルサイズ) ではありません。
+  ページは同じ `_window` のトークン予算を通り、結果は `oversized: true` /
+  `truncated: true` を持ち、**書き込みライセンスを発行しません**（ページ表示は
+  全体を読んだ証明ではない）。`truncated_by_token_cap` はトークン予算切れか
+  行ウィンドウ/EOF かを示します。
+
 ## 🗂️ リソースファイルとエンコーディング
 
 ツールが編集するのは**テキスト**であり、ライセンスがそれを構造的な前提にしました：
@@ -191,7 +216,7 @@ store は `refs/heads/main` の `commit-tree` チェーンです。`info/exclude
 | `agent/tools/pub_base/path_lock.py` | プロセス内パス単位ロックのレジストリ |
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar、`file_write_lock`、`FileBusyError` |
 | `agent/tools/pub_base/read_state.py` | 読み取り先行ライセンスのレジストリ |
-| `agent/tools/pub_base/shadow_git.py` | プロジェクト別 shadow store、自動スナップショット、復元、履歴読み取り |
+| `agent/tools/pub_base/shadow_git.py` | 共有 shadow store + プロジェクト別 ref、自動スナップショット、復元、履歴読み取り |
 | `agent/tools/subagent/isolation/worktree.py` | ダーティなベースライン、auto-init と拒否リスト、worktree ライフサイクル |
 | `agent/tools/subagent/isolation/materialize.py` | 無視・未追跡パスの物化 |
 | `agent/tools/subagent/isolation/tree.py` | ワークスペースの worktree、マニフェスト、破棄 |

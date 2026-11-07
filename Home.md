@@ -18,19 +18,21 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
 | [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
 | [Composer Input Triggers](input-triggers) | `wiki/input-triggers` |
+| [🔁 LDW Replay](ldw) | `wiki/ldw` |
 | [🔁 LLM Retry Budget & Counting](llm-retry) | `wiki/llm-retry` |
 | [🧠 LLM Wiki Graph Layer](llm-wiki) | `wiki/llm-wiki` |
 | [⏳ Long-Running Tasks: TaskFlow, Budgets, Deadlines, Memory & Continuity](long-running-tasks) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow Engine — DAG, Retry, Budget, Deadline & Board](long-running-tasks-engine) | `wiki/long-running-tasks/engine` |
 | [🚦 Judgement Gates — Who Decides a Step or a Flow Is Done](long-running-tasks-gates) | `wiki/long-running-tasks/gates` |
 | [📋 Evidence Ledger — Verification Audit Trail](long-running-tasks-gates-evidence-ledger) | `wiki/long-running-tasks/gates/evidence-ledger` |
-| [🚦 Concurrency Lanes — MAIN · SUBAGENT · NUDGE · NESTED](long-running-tasks-lanes) | `wiki/long-running-tasks/lanes` |
+| [🚦 Concurrency Lanes — MAIN · SUBAGENT · BACKGROUND_REVIEW · NESTED](long-running-tasks-lanes) | `wiki/long-running-tasks/lanes` |
 | [🧠 Memory & Continuity](long-running-tasks-memory) | `wiki/long-running-tasks/memory` |
 | [TaskFlow — Durable Multi-Step Task Flows with DAG Dependencies](long-running-tasks-taskflow) | `wiki/long-running-tasks/taskflow` |
 | [Planning & Discipline Layer on top of TaskFlow](long-running-tasks-todolist) | `wiki/long-running-tasks/todolist` |
 | [📦 TodoList Data Layer — Plans, Boulder, Ledger & todos.db](long-running-tasks-todolist-data) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList Enforcement Layer — E1–E7 & Orchestrator Doctrine](long-running-tasks-todolist-enforcement) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 Runaway-Loop Prevention: Guards, Breakers & Crash Gating](loop-prevention) | `wiki/loop-prevention` |
+| [Packaged Desktop Startup Reliability](packaged-desktop) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute Plan Mode](plan-mode) | `wiki/plan-mode` |
 | [🧰 Programmatic Tool Calling (PTC)](ptc) | `wiki/ptc` |
 | [Live-Stream Safety Filter](safety-filter) | `wiki/safety-filter` |

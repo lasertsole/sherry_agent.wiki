@@ -18,19 +18,21 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
 | [GraphRAG 경로 쿼리](graph-rag-ko) | `wiki/graph-rag` |
 | [컴포저 입력 트리거](input-triggers-ko) | `wiki/input-triggers` |
+| [🔁 LDW 리플레이](ldw-ko) | `wiki/ldw` |
 | [🔁 LLM 재시도 예산과 카운트](llm-retry-ko) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 그래프 계층](llm-wiki-ko) | `wiki/llm-wiki` |
 | [⏳ 장시간 실행 작업: TaskFlow, 예산, 데드라인, 메모리, 연속성](long-running-tasks-ko) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow 엔진 — DAG, 재시도, 예산, 데드라인과 보드](long-running-tasks-engine-ko) | `wiki/long-running-tasks/engine` |
 | [🚦 판정 게이트 — 스텝이나 플로우가 "완료"인지 누가 결정하는가](long-running-tasks-gates-ko) | `wiki/long-running-tasks/gates` |
 | [📋 에비던스 원장 — 검증 감사 트레일](long-running-tasks-gates-evidence-ledger-ko) | `wiki/long-running-tasks/gates/evidence-ledger` |
-| [🚦 동시성 레인 — MAIN · SUBAGENT · NUDGE · NESTED](long-running-tasks-lanes-ko) | `wiki/long-running-tasks/lanes` |
+| [🚦 동시성 레인 — MAIN · SUBAGENT · BACKGROUND_REVIEW · NESTED](long-running-tasks-lanes-ko) | `wiki/long-running-tasks/lanes` |
 | [🧠 메모리와 연속성](long-running-tasks-memory-ko) | `wiki/long-running-tasks/memory` |
 | [TaskFlow — DAG 의존성을 갖춘 영속적 다중 단계 태스크 플로우](long-running-tasks-taskflow-ko) | `wiki/long-running-tasks/taskflow` |
 | [TaskFlow 기반 계획 및 규율 레이어](long-running-tasks-todolist-ko) | `wiki/long-running-tasks/todolist` |
 | [📦 TodoList 데이터 레이어 — 계획, Boulder, 원장, todos.db](long-running-tasks-todolist-data-ko) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 강제 레이어 — E1–E7와 오케스트레이터 규율](long-running-tasks-todolist-enforcement-ko) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 런어웨이 루프 방지: 가드, 브레이커, 크래시 게이팅](loop-prevention-ko) | `wiki/loop-prevention` |
+| [패키지 데스크톱 시작 신뢰성](packaged-desktop-ko) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute 플랜 모드](plan-mode-ko) | `wiki/plan-mode` |
 | [🧰 프로그래매틱 도구 호출(PTC)](ptc-ko) | `wiki/ptc` |
 | [라이브 안전 필터](safety-filter-ko) | `wiki/safety-filter` |

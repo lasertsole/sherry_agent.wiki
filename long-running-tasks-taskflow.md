@@ -241,6 +241,10 @@ Pass `resumed_from=<predecessor flow_id>` when the flow REPLACES an earlier one:
 
 Resource ceilings (enforced here, refused as `Error:` text): at most `TASKFLOW_INFRA["max_steps_per_flow"]` (20) steps per flow, and at most `TASKFLOW_INFRA["max_flows_per_session"]` (20) ACTIVE flows per session — running/waiting ones only, a finished or cancelled flow releases its slot (a superseded one releases it too). `taskflow_flow(action="plan")` applies the same flow ceiling before it spends a planner call.
 
+### taskflow_flow(action="plan")
+
+Asks the TaskFlow planner for a dependency-ordered step list, creates the flow with the stable `plan-<sha256(session_id + goal)[:10]>` id, binds its todo root, and **auto-dispatches every initial ready step** (the no-dependency siblings) through the same batch dispatch path a manual call uses. Steps with unmet `depends_on` stay `blocked`; a failed spawn is fail-open and leaves its step `ready`. `TASKFLOW_INFRA["auto_dispatch_initial_ready"]` (default true) restores the old review-then-dispatch behavior. The returned plan shows the post-dispatch statuses and names the auto-dispatched ids.
+
 ### taskflow_step(action="run_task")
 
 ```python
@@ -367,7 +371,7 @@ Injects a completed child session result into the flow state (idempotent). Appen
 
 **Order of operations** — the gates chain and every one is opt-in per step: `retry_policy` (a classified failure, or `schema_validated=false`, re-dispatches onto a replacement child **before** any judge call) → `response_schema` (Tier 1, validated for free; a miss is a `schema_error` retry) → `judge_criteria` / `validation_criteria` (Tier 2, the auxiliary-LLM judge) → a caller-declared `step_outcome`, which outranks them all. Verdicts, budgets, the evidence-aware judge prompt, the fail-open rules and what `done` really means are documented in [Judgement Gates](long-running-tasks-gates).
 
-**DAG bookkeeping**: a successful gate marks the matching step `done` and calls `unlock_dependents()` to move newly-satisfied `blocked` steps to `ready`; a `failed` step leaves its dependents `blocked`, and a `skipped`/`cancelled` step cascades `skipped` into them. Returns the unlocked step ids. The write re-applies the already-decided verdict onto the freshly-read state on a conflict retry, so two children completing at the same moment both land (see [Conflict Retry with Spawned Children](#conflict-retry-with-spawned-children)). With `auto_dispatch=True` (the default) the newly-ready wave is spawned immediately in a bounded concurrent batch — see [Auto-Dispatch Wave](#auto-dispatch-wave-taskflow_stepactionresume); pass `auto_dispatch=False` to unlock only and dispatch explicitly via `taskflow_step(action="dispatch")`.
+**DAG bookkeeping**: a successful gate marks the matching step `done` and calls `unlock_dependents()` to move newly-satisfied `blocked` steps to `ready`; a `failed` step leaves its dependents `blocked`, and a `skipped`/`cancelled` step cascades `skipped` into them. Returns the unlocked step ids. The write re-applies the already-decided verdict onto the freshly-read state on a conflict retry, so two children completing at the same moment both land (see [Conflict Retry with Spawned Children](#conflict-retry-with-spawned-children)). With `auto_dispatch=True` (the default) the full ready set is spawned immediately in a bounded concurrent batch — see [Auto-Dispatch Wave](#auto-dispatch-wave-taskflow_stepactionresume); pass `auto_dispatch=False` to unlock only and dispatch explicitly via `taskflow_step(action="dispatch")`.
 
 ### taskflow_flow(action="set_waiting")
 
@@ -536,7 +540,7 @@ Validates the entire batch before any spawn (all-or-nothing). The batch then spa
 
 ### Auto-Dispatch Wave (`taskflow_step(action="resume")`)
 
-A resume that unlocks dependents starts them itself (`auto_dispatch=True`, the default): the newly-ready wave spawns concurrently through the same seam and the same `max_parallel_dispatch` bound, and the spawned keys are persisted with the CAS-retried write (`update_flow_with_conflict_retry`) so a concurrent writer cannot drop them. Each step is dispatched exactly like `taskflow_step(action="dispatch")` does it (task bindings + any judge feedback). Failures are reported, never raised: a step that could not spawn stays `ready` and the resume's answer carries `auto_dispatch_failed=<step_id>: <error>` for a manual retry. Because the unlock set is derived from what was actually PERSISTED, two completes racing to unlock the same step spawn it exactly once.
+A resume starts the whole ready set, not only the dependents it unlocked (`auto_dispatch=True`, the default): `newly_ready ∪ all_ready` — the newly unlocked downstream plus sibling steps that were already `ready` but never dispatched — spawns concurrently through the same seam and the same `max_parallel_dispatch` bound. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]` (default true) controls the wider scan; set it false (or pass `auto_dispatch=False`) to keep the historical unlock-only/newly-unlocked behaviour. The spawned keys are persisted with the CAS-retried write (`update_flow_with_conflict_retry`) so a concurrent writer cannot drop them. Each step is dispatched exactly like `taskflow_step(action="dispatch")` does it (task bindings + any judge feedback). Failures are reported, never raised: a step that could not spawn stays `ready` and the resume's answer carries `auto_dispatch_failed=<step_id>: <error>` for a manual retry. Already-dispatched steps are filtered and re-checked under the flow lock, so the wider scan spawns each step exactly once.
 
 ### Bounded-Poll Wait (`taskflow_step(action="wait_all")`)
 
