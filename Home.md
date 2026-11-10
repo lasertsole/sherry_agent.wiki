@@ -32,6 +32,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [📦 TodoList Data Layer — Plans, Boulder, Ledger & todos.db](long-running-tasks-todolist-data) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList Enforcement Layer — E1–E7 & Orchestrator Doctrine](long-running-tasks-todolist-enforcement) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 Runaway-Loop Prevention: Guards, Breakers & Crash Gating](loop-prevention) | `wiki/loop-prevention` |
+| [🖼️ Media Pipeline: Compression, Native Reads, History Budget & Artifacts](media-pipeline) | `wiki/media-pipeline` |
 | [Packaged Desktop Startup Reliability](packaged-desktop) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute Plan Mode](plan-mode) | `wiki/plan-mode` |
 | [🧰 Programmatic Tool Calling (PTC)](ptc) | `wiki/ptc` |

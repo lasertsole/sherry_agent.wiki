@@ -32,6 +32,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [📦 TodoList 데이터 레이어 — 계획, Boulder, 원장, todos.db](long-running-tasks-todolist-data-ko) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 강제 레이어 — E1–E7와 오케스트레이터 규율](long-running-tasks-todolist-enforcement-ko) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 런어웨이 루프 방지: 가드, 브레이커, 크래시 게이팅](loop-prevention-ko) | `wiki/loop-prevention` |
+| [🖼️ 미디어 파이프라인: 압축, 네이티브 읽기, 히스토리 예산, Artifact](media-pipeline-ko) | `wiki/media-pipeline` |
 | [패키지 데스크톱 시작 신뢰성](packaged-desktop-ko) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute 플랜 모드](plan-mode-ko) | `wiki/plan-mode` |
 | [🧰 프로그래매틱 도구 호출(PTC)](ptc-ko) | `wiki/ptc` |
