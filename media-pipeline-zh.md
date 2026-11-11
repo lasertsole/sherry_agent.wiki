@@ -25,6 +25,7 @@
   - [存储布局与去重](#-存储布局与去重)
   - [服务与渲染](#-服务与渲染)
   - [压缩期复用](#-压缩期复用)
+- [分块上传：`/upload/chunk`](#-分块上传uploadchunk)
 - [配置参考](#-配置参考)
 - [测试](#-测试)
 - [限制](#-限制)
@@ -142,6 +143,14 @@ src/<session_id>/artifacts/
 
 压缩卸载内联媒体时，`media_offload` 先用解码后的字节与媒体族别调用 `find_artifact`。命中说明上传路径已存过这份内容，该块直接变成 `[evicted to: <artifact path>]` 指针，不再写第二份；未命中则保留旧的解码 + 写入路径（`SESSIONS_DIR/<session_id>/media/`），也覆盖音频、视频字节等非流水线媒体。
 
+## 📤 分块上传：`/upload/chunk`
+
+浏览器与 Tauri 外壳通过 `bridge/upload-chunked.ts` 发送附件。不超过 `CHUNK_SIZE`（512 KiB）的载荷继续走整包 `/images|/audio|/video/upload`。更大的载荷先用 `POST /upload/begin`（session、文件名、内容类型、`total_chunks`、`total_bytes`）开启会话，再把每个分块以 `POST /upload/chunk?upload_id&chunk_index` 发送，最后调用 `POST /upload/complete?upload_id`。
+
+单个文件的分块严格顺序：服务端拒绝跳号（`code=chunkGap`）与重发（`code=chunkConflict`），与 ZCode 一致。并行发生在文件之间——`uploadMultipleFiles` 通过 `runPool` 最多同时运行 `max_concurrent_files`（8）条车道，每条车道内部仍是顺序分块。`GET /upload/status` 返回连续已收分块数供 `resumeUpload` 续传，`POST /upload/abort` 删除暂存目录。
+
+服务端把分块暂存在 `TEMP_DIR/upload_chunks/<upload_id>/` 并写入 `meta.json`；`begin` 校验按类型的字节上限以及分块数与字节数的匹配，`complete` 拼接、计算 SHA-256，并把 `<sha256[:16]><ext>` 写入整包路由使用的同一按类型目录。相同字节复用同一文件与 URL；完成的上传删除暂存，不完整的上传返回 `400` 并保留分块以便续传。`bridge/upload-cache.ts` 对载荷做 SHA-256，并在 Dexie `uploadCache`（schema v7，含活动 upload id 与状态）中保留 `read_cache_ttl_ms`（30 秒），窗口内重复发送不再上传；缓存失败开放。
+
 ## ⚙️ 配置参考
 
 | 配置项 | 默认值 | 含义 |
@@ -158,6 +167,9 @@ src/<session_id>/artifacts/
 | `history_media_budget_bytes` | `78643200` | 保留的历史图片预算（75 MiB）。 |
 | `preserve_latest_user_media` | `true` | 保护最新真实用户消息的媒体。 |
 | `artifact_store_enabled` | `true` | 使用内容寻址存储；关闭则保留时间戳 `media/` 副本。 |
+| `chunk_size_bytes` | `524288` | 单个 `/upload/chunk` 请求体的最大字节数。 |
+| `max_concurrent_files` | `8` | 单次多附件发送的并行文件车道数。 |
+| `read_cache_ttl_ms` | `30000` | 已上传 URL 的客户端去重窗口。 |
 
 ## 🧪 测试
 
@@ -168,6 +180,7 @@ src/<session_id>/artifacts/
 - `tests/agent/tools/pub_base/test_artifact_store.py` 与 `tests/server/trigger/http/test_artifacts.py` — 去重、并发、URI 解析、服务、会话作用域。
 - `tests/agent/middlewares/test_compression_media_offload.py` — artifact 复用与旧卸载路径。
 - `tests/agent/middlewares/test_media_pipeline_e2e.py` — 真实 agent 图：服务端压缩 → artifact 存储 + `/artifacts` → `read_file` 图片/PDF 块 → 历史预算投影。
+- `tests/server/trigger/http/test_upload_chunked.py` 与客户端 `upload-chunked` / `upload-cache` 套件 — 暂存、拼接、内容哈希去重、上限与短 TTL 缓存。
 - `client/app/composables/__tests__/use-chat-media.test.ts` — 附件与 Markdown 引用中的 URI 解析。
 
 ## ⚠️ 限制

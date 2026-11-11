@@ -25,6 +25,7 @@
   - [저장 레이아웃과 중복 제거](#-저장-레이아웃과-중복-제거)
   - [제공과 렌더링](#-제공과-렌더링)
   - [압축 시점 재사용](#-압축-시점-재사용)
+- [청크 업로드: `/upload/chunk`](#-청크-업로드-uploadchunk)
 - [설정 참고](#-설정-참고)
 - [테스트](#-테스트)
 - [한계](#-한계)
@@ -142,6 +143,14 @@ src/<session_id>/artifacts/
 
 압축이 인라인 미디어를 오프로드할 때 `media_offload`는 먼저 디코딩한 바이트와 미디어 계열로 `find_artifact`를 호출합니다. 히트하면 업로드 경로가 이미 저장했다는 뜻이므로 블록은 두 번째 쓰기 없이 `[evicted to: <artifact path>]` 포인터가 됩니다. 미스하면 기존 디코딩 + 쓰기 경로(`SESSIONS_DIR/<session_id>/media/`)를 유지하며, 오디오와 비디오 바이트 같은 파이프라인 밖 미디어도 포함합니다.
 
+## 📤 청크 업로드: `/upload/chunk`
+
+브라우저와 Tauri 셸은 `bridge/upload-chunked.ts`를 통해 첨부를 전송합니다. `CHUNK_SIZE`(512 KiB) 이하는 기존 전체 `/images|/audio|/video/upload` 경로를 씁니다. 더 큰 페이로드는 `POST /upload/begin`(session, filename, content type, `total_chunks`, `total_bytes`)으로 세션을 열고 각 청크를 `POST /upload/chunk?upload_id&chunk_index`로 보낸 뒤 `POST /upload/complete?upload_id`로 마칩니다.
+
+한 파일의 청크는 엄격히 순서대로입니다. 서버는 건너뛴 인덱스(`code=chunkGap`)와 재전송(`code=chunkConflict`)을 거부해 ZCode와 같은 제약을 갖습니다. 병렬성은 파일 사이에 있으며 `uploadMultipleFiles`가 `runPool`로 최대 `max_concurrent_files`(8) 레인을 실행하고 각 레인은 순차 청크를 유지합니다. `GET /upload/status`는 연속 수신 청크 수를 반환해 `resumeUpload`가 이어갈 수 있고, `POST /upload/abort`는 스테이징을 삭제합니다.
+
+서버는 `TEMP_DIR/upload_chunks/<upload_id>/`에 `meta.json`과 청크를 둡니다. `begin`은 종류별 바이트 상한과 청크 수/바이트 수 일치를 검증하고, `complete`가 연결·SHA-256·`<sha256[:16]><ext>` 쓰기를 수행합니다. 동일 바이트는 같은 파일과 URL을 재사용하고 완료된 업로드는 스테이징을 삭제하며 미완료는 `400`으로 청크를 남깁니다. `bridge/upload-cache.ts`는 페이로드를 SHA-256하고 Dexie `uploadCache`(schema v7, 진행 중 upload id/status 포함)에 `read_cache_ttl_ms`(30초) 동안 보관하므로 그 창 안의 재전송은 다시 업로드하지 않습니다. 캐시는 fail-open입니다.
+
 ## ⚙️ 설정 참고
 
 | 설정 | 기본값 | 의미 |
@@ -158,6 +167,9 @@ src/<session_id>/artifacts/
 | `history_media_budget_bytes` | `78643200` | 유지되는 히스토리 이미지 예산(75 MiB). |
 | `preserve_latest_user_media` | `true` | 최신 실제 사용자 메시지의 미디어 보호. |
 | `artifact_store_enabled` | `true` | 내용 주소 기반 저장소 사용. 끄면 타임스탬프 `media/` 사본. |
+| `chunk_size_bytes` | `524288` | `/upload/chunk` 본문 하나의 최대 바이트. |
+| `max_concurrent_files` | `8` | 한 번의 다중 첨부 전송에서 병렬 파일 레인 수. |
+| `read_cache_ttl_ms` | `30000` | 업로드된 URL의 클라이언트 중복 제거 창. |
 
 ## 🧪 테스트
 
@@ -168,6 +180,7 @@ src/<session_id>/artifacts/
 - `tests/agent/tools/pub_base/test_artifact_store.py`와 `tests/server/trigger/http/test_artifacts.py` — 중복 제거, 동시성, URI 파싱, 제공, 세션 범위.
 - `tests/agent/middlewares/test_compression_media_offload.py` — artifact 재사용과 기존 오프로드 경로.
 - `tests/agent/middlewares/test_media_pipeline_e2e.py` — 실제 agent 그래프: 서버 압축 → artifact 저장소 + `/artifacts` → `read_file` 이미지/PDF 블록 → 히스토리 예산 투영.
+- `tests/server/trigger/http/test_upload_chunked.py`와 클라이언트 `upload-chunked` / `upload-cache` 스위트 — 스테이징, 조립, 내용 해시 중복 제거, 상한, 짧은 TTL 캐시.
 - `client/app/composables/__tests__/use-chat-media.test.ts` — 첨부와 Markdown 참조의 URI 해석.
 
 ## ⚠️ 한계

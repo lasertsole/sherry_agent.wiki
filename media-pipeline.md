@@ -25,6 +25,7 @@ Source of truth: `pub/func/media/image_compress.py`, `agent/middlewares/media_pi
   - [Store layout and dedupe](#-store-layout-and-dedupe)
   - [Serving and rendering](#-serving-and-rendering)
   - [Compression-time reuse](#-compression-time-reuse)
+- [Chunked Upload: `/upload/chunk`](#-chunked-upload-uploadchunk)
 - [Configuration Reference](#-configuration-reference)
 - [Testing](#-testing)
 - [Limitations](#-limitations)
@@ -142,6 +143,14 @@ The client resolves a `sherry-artifact://` entry through `/artifacts` in `use-ch
 
 When compression offloads inline media, `media_offload` first calls `find_artifact` with the decoded bytes and the media family. A hit means the upload path already stored the payload, so the block becomes an `[evicted to: <artifact path>]` pointer without a second write. A miss keeps the legacy decode-and-store route under `SESSIONS_DIR/<session_id>/media/`, which also covers non-pipeline media such as audio and video bytes.
 
+## 📤 Chunked Upload: `/upload/chunk`
+
+Browsers and the Tauri shell send attachments through `bridge/upload-chunked.ts`. A payload of at most `CHUNK_SIZE` (512 KiB) keeps the whole-body `/images|/audio|/video/upload` route. A larger one opens a session with `POST /upload/begin` (session, filename, content type, `total_chunks`, `total_bytes`), posts every chunk as `POST /upload/chunk?upload_id&chunk_index`, and finishes with `POST /upload/complete?upload_id`.
+
+Chunks for ONE file are strictly sequential: the server rejects a skipped index (`code=chunkGap`) and a replayed one (`code=chunkConflict`), mirroring ZCode. Parallelism is between files — `uploadMultipleFiles` runs up to `max_concurrent_files` (8) lanes through `runPool`, each lane keeping its own sequential chunk stream. `GET /upload/status` reports the contiguous received count for `resumeUpload`, and `POST /upload/abort` discards the staging directory.
+
+The server stages chunks under `TEMP_DIR/upload_chunks/<upload_id>/` with a `meta.json`; `begin` validates the per-kind byte cap and the chunk-count/byte-size agreement, then `complete` concatenates, hashes with SHA-256 and writes `<sha256[:16]><ext>` into the same per-kind directory the whole-body route uses. Identical bytes reuse one file and URL, a completed upload removes its staging, and an incomplete one answers `400` while keeping the chunks for a resume. `bridge/upload-cache.ts` hashes the payload and keeps a Dexie `uploadCache` row (`schema v7`, including the live upload id and status) for `read_cache_ttl_ms` (30 s), so a repeated send inside that window does not upload again; caching is fail-open.
+
 ## ⚙️ Configuration Reference
 
 | Setting | Default | Meaning |
@@ -158,6 +167,9 @@ When compression offloads inline media, `media_offload` first calls `find_artifa
 | `history_media_budget_bytes` | `78643200` | Retained history image budget (75 MiB). |
 | `preserve_latest_user_media` | `true` | Protect the latest real user message's media. |
 | `artifact_store_enabled` | `true` | Use the content-addressed store; off keeps timestamped `media/` copies. |
+| `chunk_size_bytes` | `524288` | Maximum bytes in one `/upload/chunk` body. |
+| `max_concurrent_files` | `8` | Parallel file lanes for one multi-attachment send. |
+| `read_cache_ttl_ms` | `30000` | Client dedupe window for an uploaded URL. |
 
 ## 🧪 Testing
 
@@ -168,6 +180,7 @@ When compression offloads inline media, `media_offload` first calls `find_artifa
 - `tests/agent/tools/pub_base/test_artifact_store.py` and `tests/server/trigger/http/test_artifacts.py` — dedupe, concurrency, URI parsing, serving, session scope.
 - `tests/agent/middlewares/test_compression_media_offload.py` — artifact reuse versus the legacy offload path.
 - `tests/agent/middlewares/test_media_pipeline_e2e.py` — real agent graph: server compression → artifact store + `/artifacts` → `read_file` image/PDF blocks → history budget projection.
+- `tests/server/trigger/http/test_upload_chunked.py` and the client `upload-chunked` / `upload-cache` suites — staging, assembly, content-hash dedupe, caps and the short-TTL cache.
 - `client/app/composables/__tests__/use-chat-media.test.ts` — URI resolution in attachments and markdown references.
 
 ## ⚠️ Limitations

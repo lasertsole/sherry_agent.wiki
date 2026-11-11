@@ -25,6 +25,7 @@
   - [保存レイアウトと重複排除](#-保存レイアウトと重複排除)
   - [配信と描画](#-配信と描画)
   - [圧縮時の再利用](#-圧縮時の再利用)
+- [チャンクアップロード: `/upload/chunk`](#-チャンクアップロード-uploadchunk)
 - [設定リファレンス](#-設定リファレンス)
 - [テスト](#-テスト)
 - [限界](#-限界)
@@ -142,6 +143,14 @@ src/<session_id>/artifacts/
 
 圧縮がインラインメディアをオフロードするとき、`media_offload` はまずデコードしたバイトとメディアファミリで `find_artifact` を呼びます。ヒットすればアップロード経路がすでに保存済みなので、ブロックは 2 回目の書き込みなしで `[evicted to: <artifact path>]` ポインタになります。ミスした場合は従来のデコード + 書き込み経路（`SESSIONS_DIR/<session_id>/media/`）を維持し、音声や動画バイトなどパイプライン外のメディアもカバーします。
 
+## 📤 チャンクアップロード: `/upload/chunk`
+
+ブラウザと Tauri シェルは `bridge/upload-chunked.ts` 経由で添付を送ります。`CHUNK_SIZE`（512 KiB）以下は従来の一括 `/images|/audio|/video/upload` を使います。それより大きい場合は `POST /upload/begin`（session、filename、content type、`total_chunks`、`total_bytes`）でセッションを開き、各チャンクを `POST /upload/chunk?upload_id&chunk_index` で送り、最後に `POST /upload/complete?upload_id` を呼びます。
+
+1 ファイル内のチャンクは厳密に順序どおりです。サーバーは欠番（`code=chunkGap`）と再送（`code=chunkConflict`）を拒否し、ZCode と同じ制約になります。並列性はファイル間で、`uploadMultipleFiles` が `runPool` で最大 `max_concurrent_files`（8）レーンを走らせ、各レーン内は順序どおりです。`GET /upload/status` は連続して受信したチャンク数を返し `resumeUpload` が再開でき、`POST /upload/abort` はステージを破棄します。
+
+サーバーは `TEMP_DIR/upload_chunks/<upload_id>/` に `meta.json` とチャンクを置きます。`begin` は種別ごとのバイト上限とチャンク数/バイト数の整合性を検証し、`complete` が連結・SHA-256・`<sha256[:16]><ext>` の書き込みを行います。同一バイトは同じファイルと URL を再利用し、完了したアップロードはステージを削除、未完了は `400` でチャンクを残します。`bridge/upload-cache.ts` はペイロードを SHA-256 し、Dexie `uploadCache`（schema v7、実行中の upload id と status を含む）に `read_cache_ttl_ms`（30 秒）保持するため、その窓内の再送は再アップロードしません。キャッシュはフェイルオープンです。
+
 ## ⚙️ 設定リファレンス
 
 | 設定 | 既定値 | 意味 |
@@ -158,6 +167,9 @@ src/<session_id>/artifacts/
 | `history_media_budget_bytes` | `78643200` | 保持する履歴画像の予算（75 MiB）。 |
 | `preserve_latest_user_media` | `true` | 最新の実ユーザーメッセージのメディアを保護。 |
 | `artifact_store_enabled` | `true` | 内容アドレス型ストアを使用。無効ならタイムスタンプ付き `media/` コピー。 |
+| `chunk_size_bytes` | `524288` | 1 つの `/upload/chunk` body の最大バイト数。 |
+| `max_concurrent_files` | `8` | 1 回の複数添付送信で並行するファイルレーン数。 |
+| `read_cache_ttl_ms` | `30000` | アップロード済み URL のクライアント重複排除窓。 |
 
 ## 🧪 テスト
 
@@ -168,6 +180,7 @@ src/<session_id>/artifacts/
 - `tests/agent/tools/pub_base/test_artifact_store.py` と `tests/server/trigger/http/test_artifacts.py` — 重複排除、並行性、URI 解析、配信、セッションスコープ。
 - `tests/agent/middlewares/test_compression_media_offload.py` — artifact 再利用と従来のオフロード経路。
 - `tests/agent/middlewares/test_media_pipeline_e2e.py` — 実際の agent グラフ: サーバー圧縮 → artifact ストア + `/artifacts` → `read_file` の画像/PDF ブロック → 履歴予算の投影。
+- `tests/server/trigger/http/test_upload_chunked.py` とクライアントの `upload-chunked` / `upload-cache` スイート — ステージング、組み立て、内容ハッシュ重複排除、上限、短 TTL キャッシュ。
 - `client/app/composables/__tests__/use-chat-media.test.ts` — 添付と Markdown 参照の URI 解決。
 
 ## ⚠️ 限界
