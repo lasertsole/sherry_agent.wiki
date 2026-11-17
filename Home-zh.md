@@ -6,21 +6,21 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 
 | 主题 | 来源 |
 | :--- | :--- |
-| [用户登录（账户保护）](auth-zh) | `wiki/auth` |
 | [🔎 Code Intel：面向子代理的四层代码检索](code-intel-zh) | `wiki/code-intel` |
 | [🧭 上下文治理：持久化、驱逐、切片与溢出裁剪](context-governance-zh) | `wiki/context-governance` |
 | [🗜️ 驱逐、媒体与溢出](context-governance-eviction-zh) | `wiki/context-governance/eviction` |
 | [🧱 稳定系统提示词与提醒层](context-governance-system-reminder-zh) | `wiki/context-governance/system-reminder` |
 | [🔧 工具结果增强队列](context-governance-tool-result-enrichment-zh) | `wiki/context-governance/tool-result-enrichment` |
+| [🐞 调试闭环：浏览器捕获 + LSP 编辑期诊断](debug-loop-zh) | `wiki/debug-loop` |
 | [评测](evals-zh) | `wiki/evals` |
-| [SWE-Bench（host harness）](evals-swe-bench-zh) | `wiki/evals/SWE-Bench` |
 | [经验体系架构](experience-zh) | `wiki/experience` |
 | [🛡️ 文件写入安全](file-safety-zh) | `wiki/file-safety` |
+| [🏢 裸金属 Fleet：每租户一个 Sherry 进程](fleet-zh) | `wiki/fleet` |
 | [GraphRAG 路径查询](graph-rag-zh) | `wiki/graph-rag` |
-| [输入框触发器](input-triggers-zh) | `wiki/input-triggers` |
 | [🔁 LDW 重放](ldw-zh) | `wiki/ldw` |
 | [🔁 LLM 重试预算与计数](llm-retry-zh) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 图层](llm-wiki-zh) | `wiki/llm-wiki` |
+| [🧠 本地模型 Daemon：Embed、Reranker 与本地 Chat](local-model-daemons-zh) | `wiki/local-model-daemons` |
 | [⏳ 长时任务：TaskFlow、预算、截止时间、记忆与连续性](long-running-tasks-zh) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow 引擎 — DAG、重试、预算、截止时间与面板](long-running-tasks-engine-zh) | `wiki/long-running-tasks/engine` |
 | [🚦 判断门 — 谁决定一个步骤或一个流程算完成](long-running-tasks-gates-zh) | `wiki/long-running-tasks/gates` |
@@ -29,10 +29,10 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🧠 记忆与连续性](long-running-tasks-memory-zh) | `wiki/long-running-tasks/memory` |
 | [TaskFlow — 支持 DAG 依赖的持久化多步骤任务流](long-running-tasks-taskflow-zh) | `wiki/long-running-tasks/taskflow` |
 | [规划与纪律层 — 建立在 TaskFlow 之上](long-running-tasks-todolist-zh) | `wiki/long-running-tasks/todolist` |
-| [📦 TodoList 数据层 — 计划、Boulder、账本与 todos.db](long-running-tasks-todolist-data-zh) | `wiki/long-running-tasks/todolist/data` |
+| [📦 TodoList 数据层 — 计划、Boulder、账本与 registry.db](long-running-tasks-todolist-data-zh) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 强制执行层 — E1–E7 与编排纪律](long-running-tasks-todolist-enforcement-zh) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 失控循环防护：护栏、熔断器与崩溃门控](loop-prevention-zh) | `wiki/loop-prevention` |
-| [🖼️ 媒体流水线：压缩、原生读取、历史预算与 Artifact](media-pipeline-zh) | `wiki/media-pipeline` |
+| [🖼️ 媒体流水线：压缩、原生读取、历史预算、Artifact 与图片生成](media-pipeline-zh) | `wiki/media-pipeline` |
 | [打包桌面端启动可靠性](packaged-desktop-zh) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute 计划模式](plan-mode-zh) | `wiki/plan-mode` |
 | [🧰 程序化工具调用（PTC）](ptc-zh) | `wiki/ptc` |

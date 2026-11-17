@@ -6,21 +6,21 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 
 | トピック | ソース |
 | :--- | :--- |
-| [ユーザーログイン（アカウント保護）](auth-ja) | `wiki/auth` |
 | [🔎 Code Intel：サブエージェントのための四層コード検索](code-intel-ja) | `wiki/code-intel` |
 | [🧭 コンテキスト統治：永続化、退避、スライス、オーバーフロー・クリップ](context-governance-ja) | `wiki/context-governance` |
 | [🗜️ 退避、メディア、オーバーフロー](context-governance-eviction-ja) | `wiki/context-governance/eviction` |
 | [🧱 安定したシステムプロンプトとリマインダー層](context-governance-system-reminder-ja) | `wiki/context-governance/system-reminder` |
 | [🔧 ツール結果エンリッチメントキュー](context-governance-tool-result-enrichment-ja) | `wiki/context-governance/tool-result-enrichment` |
+| [🐞 デバッグループ：ブラウザ捕捉と LSP 編集時診断](debug-loop-ja) | `wiki/debug-loop` |
 | [評価](evals-ja) | `wiki/evals` |
-| [SWE-Bench（host harness）](evals-swe-bench-ja) | `wiki/evals/SWE-Bench` |
 | [経験システムアーキテクチャ](experience-ja) | `wiki/experience` |
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
+| [🏢 ベアメタル Fleet：テナントごとに 1 つの Sherry プロセス](fleet-ja) | `wiki/fleet` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
-| [コンポーザー入力トリガー](input-triggers-ja) | `wiki/input-triggers` |
 | [🔁 LDW リプレイ](ldw-ja) | `wiki/ldw` |
 | [🔁 LLM リトライ予算とカウント](llm-retry-ja) | `wiki/llm-retry` |
 | [🧠 LLM Wiki グラフ層](llm-wiki-ja) | `wiki/llm-wiki` |
+| [🧠 ローカルモデル daemon：Embed、Reranker、ローカル Chat](local-model-daemons-ja) | `wiki/local-model-daemons` |
 | [⏳ 長時間タスク：TaskFlow、予算、締め切り、記憶、継続性](long-running-tasks-ja) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow エンジン — DAG、再試行、予算、締め切りとボード](long-running-tasks-engine-ja) | `wiki/long-running-tasks/engine` |
 | [🚦 判定ゲート — ステップ／フローが「完了」と言えるのは誰の判定か](long-running-tasks-gates-ja) | `wiki/long-running-tasks/gates` |
@@ -29,10 +29,10 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🧠 メモリと継続性](long-running-tasks-memory-ja) | `wiki/long-running-tasks/memory` |
 | [TaskFlow — DAG 依存関係を持つ永続的マルチステップタスクフロー](long-running-tasks-taskflow-ja) | `wiki/long-running-tasks/taskflow` |
 | [TaskFlow 上の計画・規律レイヤー](long-running-tasks-todolist-ja) | `wiki/long-running-tasks/todolist` |
-| [📦 TodoList データレイヤー — プラン、Boulder、台帳、todos.db](long-running-tasks-todolist-data-ja) | `wiki/long-running-tasks/todolist/data` |
+| [📦 TodoList データレイヤー — プラン、Boulder、台帳、registry.db](long-running-tasks-todolist-data-ja) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 強制レイヤー — E1–E7 とオーケストレーター規律](long-running-tasks-todolist-enforcement-ja) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 暴走ループ防止：ガード、ブレーカー、クラッシュゲーティング](loop-prevention-ja) | `wiki/loop-prevention` |
-| [🖼️ メディアパイプライン：圧縮、ネイティブ読み込み、履歴予算、Artifact](media-pipeline-ja) | `wiki/media-pipeline` |
+| [🖼️ メディアパイプライン：圧縮、ネイティブ読み込み、履歴予算、Artifact、画像生成](media-pipeline-ja) | `wiki/media-pipeline` |
 | [パッケージ版デスクトップの起動信頼性](packaged-desktop-ja) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute プランモード](plan-mode-ja) | `wiki/plan-mode` |
 | [🧰 プログラム的ツール呼び出し（PTC）](ptc-ja) | `wiki/ptc` |

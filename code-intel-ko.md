@@ -33,7 +33,7 @@ Code Intel은 다섯 가지 검색 엔진으로 코드 이해 질문에 답하�
 | **키워드 검색** | 이 리터럴이나 정규식이 어디에 나타나는가——내용인가, 파일 이름인가? | `search_files` | 메인 에이전트 + `researcher` + `librarian` |
 | **Tree-sitter 심볼 인덱스** | 심볼은 어디에 정의되고 누가 호출하는가? | `explore`, `callers`, `callees`, `impact`, `path` | `CODE_INTEL_ROLES`(researcher / librarian / executor / general) |
 | **ast-grep** | 어떤 코드가 이 구조 형태를 가지며 어떻게 재작성하는가? | `ast_grep_search`, `ast_grep_rewrite` | 모든 서브에이전트 |
-| **LSP** | 타입 검사기는 이 위치에 대해 무엇을 아는가? | `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` | `CODE_INTEL_ROLES` |
+| **LSP** | 타입 검사기는 이 위치에 대해 무엇을 아는가? | `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_hover`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` | `CODE_INTEL_ROLES` |
 | **시맨틱 검색** | 이 개념을 구현한 코드는 무엇인가? | `semantic_code_search` | `CODE_INTEL_ROLES` |
 
 네 계층은 하나의 워크플로로 결합됩니다: `explore`가 심볼과 호출 경로를 찾고, `ast_grep_search`가 언어를 넘나들며 구조 패턴을 찾고, LSP 도구가 타입을 인식해 정의와 참조를 해석하며, `semantic_code_search`가 이름이 맞지 않을 때 개념으로 검색합니다. 네 계층 모두 자식 에이전트 조립 시점에 구성되어 주입됩니다.
@@ -49,7 +49,7 @@ child agent assembly (spawn/core.py)
 ## 🧱 설계 불변식
 
 1. **메인 에이전트는 이 도구들을 절대 보지 못합니다.** 어떤 code-intel 또는 LSP 빌더도 `_MAIN_TOOLS_BUILDERS`에 등록되지 않으며, 주입은 `_build_child_agent` 내부에서 역할 도구 정책 뒤에만 일어납니다.
-2. **도구 면은 역할로 제한됩니다.** tree-sitter 스위트와 8개 LSP 도구는 `CODE_INTEL_ROLES`(`researcher`, `librarian`, `executor`, `general`)에 전달됩니다. ast-grep은 핵심 구조 능력이므로 모든 기능 역할이 받습니다. 네 역할은 같은 도구 면을 공유하며 차이는 프롬프트뿐입니다. 읽기 전용 역할은 `lsp_rename`/`lsp_format`을 미리보기로 유지하고, 쓰기 역할은 명시적으로 적용할 수 있습니다(기본값은 미리보기).
+2. **도구 면은 역할로 제한됩니다.** tree-sitter 스위트와 9개 LSP 도구는 `CODE_INTEL_ROLES`(`researcher`, `librarian`, `executor`, `general`)에 전달됩니다. ast-grep은 핵심 구조 능력이므로 모든 기능 역할이 받습니다. 네 역할은 같은 도구 면을 공유하며 차이는 프롬프트뿐입니다. 읽기 전용 역할은 `lsp_rename`/`lsp_format`을 미리보기로 유지하고, 쓰기 역할은 명시적으로 적용할 수 있습니다(기본값은 미리보기).
 3. **fail-open이 계약입니다.** 없는 바이너리, 파싱할 수 없는 파일, 사용할 수 없는 모델, 타임아웃, 거부된 요청은 모두 실행 가능한 메시지가 담긴 JSON 페이로드를 반환합니다. 어떤 검색 실패도 자식 턴으로 예외를 던지지 않습니다.
 4. **모든 것이 구조적으로 유계입니다.** 파일 수, 파일당 바이트, 빌드 시간, 배치, 결과 수, 경로 수, 패턴 크기, 열린 파일 수에 상한이 있습니다. LSP 관리자는 LRU 동시성 상한과 유휴 회수를 추가합니다.
 5. **쓰기는 옵트인이며 포함 관계를 검증합니다.** `ast_grep_rewrite`는 `dry_run=false`가 아니면 미리보기만 하고, `lsp_rename`과 `lsp_format`은 적용 플래그 없이는 미리보기만 합니다. 모든 쓰기 경로는 디스크를 건드리기 전에 경로 탈출과 프로젝트 루트 포함 관계를 다시 검증합니다.
@@ -180,7 +180,7 @@ ast-grep은 검색 패턴을 정규식이 아니라 코드로 취급하므로 `$
 
 ## 🛰️ 제 3 계층: LSP 정밀 검색
 
-LSP 계층은 `agent/tools/code_intel/lsp/`에 있습니다: `protocol.py`(URI, 1 기반과 0 기반 위치, 결과 포맷), `resolver.py`(바이너리 발견), `installer.py`(허용 목록 자동 설치), `fallback.py`(가용성에서 실행 가능 메시지로), `client.py`(stdio 기반 JSON-RPC), `manager.py`(프로세스 수명주기), `tools.py`(8개 도구). 도구는 1 기반 `line`과 `character`를 받아 내부에서 LSP 네이티브 0 기반 위치로 변환합니다.
+LSP 계층은 `agent/tools/code_intel/lsp/`에 있습니다: `protocol.py`(URI, 1 기반과 0 기반 위치, 결과 포맷), `resolver.py`(바이너리 발견), `installer.py`(허용 목록 자동 설치), `fallback.py`(가용성에서 실행 가능 메시지로), `client.py`(stdio 기반 JSON-RPC), `manager.py`(프로세스 수명주기), `tools.py`(9개 도구). 도구는 1 기반 `line`과 `character`를 받아 내부에서 LSP 네이티브 0 기반 위치로 변환합니다.
 
 | 도구 | 용도 | 기본 동작 |
 |------|------|-----------|
@@ -188,12 +188,19 @@ LSP 계층은 `agent/tools/code_intel/lsp/`에 있습니다: `protocol.py`(URI, 
 | `lsp_find_references` | 심볼의 모든 참조 | 읽기 전용 |
 | `lsp_workspace_symbol` | 워크스페이스 심볼 퍼지 검색 | 읽기 전용, 결과 수 상한 |
 | `lsp_call_hierarchy` | 들어오는 호출자 또는 나가는 피호출자 | 읽기 전용 |
+| `lsp_hover` | 위치의 타입 시그니처 / 문서 | 읽기 전용. MarkupContent를 텍스트로 평탄화 |
 | `lsp_rename` | 워크스페이스 이름 변경 | `WorkspaceEdit` 미리보기; `dry_run=false`일 때만 적용 |
-| `lsp_diagnostics` | 파일의 오류와 경고 | 비동기 `publishDiagnostics` 알림을 기다리고 `timed_out` 보고 |
+| `lsp_diagnostics` | 파일의 오류와 경고 | 디스크에서 서버 뷰를 갱신하고 새 `publishDiagnostics` 세대를 기다리며(편집 동기화 자동), `timed_out` 보고 |
 | `lsp_format` | 전체 파일 또는 범위 포맷 | 미리보기; `write=true`일 때만 적용; 미지원이면 성공을 가장하지 않고 `supported=false` 보고 |
 | `lsp_status` | 설정된 모든 서버의 정직한 가용성 | 아무것도 시작하지 않음 |
 
 발견 순서는 ast-grep 계층과 같지만 marker 게이트가 더해집니다: 명시적 절대 경로, 그다음 같은 계층에 대응 marker 파일이 있을 때만 신뢰하는 저장소 로컬 bin 디렉터리(`pyproject.toml`은 `.venv/bin`, `package.json`은 `node_modules/.bin`, `Cargo.toml`은 `target/debug`, `go.mod`는 `bin`, 저장소 루트까지 상향 순회), 그다음 `~/.sherry/runtime/lsp` 배치, 그다음 `PATH`, 마지막으로 Homebrew. 해석 결과는 `(cwd, command, platform)` 단위로 캐시됩니다.
+
+### 설정 계층과 관리 탭
+
+server 테이블은 쿼리마다 세 계층에서 조립됩니다: 내장 `LSP["lsp_supported_servers"]`, 스킬 계층 `<skill>/lsp.json`(builtin/auto/plugins의 `SKILL.md` 옆에만), 프로젝트 계층 `<project>/.sherry/lsp.json`. 우선순위는 프로젝트 > 스킬 > 내장이며 spec 전체를 교체합니다. 읽기는 mtime 캐시를 사용합니다. 모든 선언은 검증되고(`command[0]`은 맨 실행 파일 이름, 인수에 셸 메타문자 없음, 확장자는 점으로 시작, 크기 상한) 실제 바이너리는 위의 5단계 탐색이 결정합니다 — 선언이 임의 경로를 주입할 수 없습니다. 도구는 **세션의 프로젝트 루트**에서 server를 acquire하므로 적용되는 파일은 호출한 세션의 프로젝트 파일입니다.
+
+`GET /lsp/config`는 병합 뷰(각 언어의 `source`와 `installed`)를 반환하고, `GET|PUT|POST /lsp/config/project`는 프로젝트 계층의 읽기/교체/업로드(`POST`는 파일 텍스트), `DELETE /lsp/config/project/language`는 항목 하나 삭제, `POST /lsp/config/test`는 바이너리 해석과 실제 `initialize` 핸드셰이크를 수행합니다. 시스템 설정 → LSP / 코드 인텔리전스(`LspConfigSection.vue`)는 읽기 전용 내장/스킬 표, 편집 가능한 프로젝트 표(추가/삭제), `lsp.json` 업로드, server별 테스트 버튼을 보여 줍니다.
 
 언어 서버는 무거운 상주 서브프로세스이므로 프로세스 단위 관리자가 제약합니다: 서버는 `(language, cwd)`에 대한 첫 요청에서 지연 시작하고, 동시에 살아 있는 수는 최대 `lsp_max_concurrent_servers`(3)개이며 초과 시 가장 오래 사용되지 않은 것을 내보냅니다. 유휴 스위퍼는 `lsp_idle_shutdown_s`(300초)를 넘겨 사용되지 않은 서버를 회수하고, `shutdown_all`은 `atexit` 훅에서 실행됩니다——클라이언트가 고아 프로세스를 남기는 일은 없습니다. 각 클라이언트는 `Content-Length`로 JSON-RPC를 프레이밍하고, 리더 스레드에서 응답을 분배하고, 서버→클라이언트 요청에 빈 결과로 답하고, 모든 대기를 타임아웃으로 유계하며, 열린 파일을 32개로 제한하고(가장 오래된 것 닫기), 1 MB 초과 파일을 거부합니다.
 

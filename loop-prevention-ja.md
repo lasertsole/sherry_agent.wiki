@@ -238,7 +238,7 @@
 
 ### パイプラインレベル: 証跡台帳と完了ゲート
 
-台帳そのもの——共有 SQLite 検証トレイル（`src/data/evidence-ledger.db`、WAL、行は不変で遅延保持期間あり）で、古さは読み取り時に導出されます——には専用ページがあります：[エビデンス台帳](long-running-tasks-gates-evidence-ledger-ja)。ここでループを閉じるのは、それを読むゲートです：
+台帳そのもの——共有 SQLite 検証トレイル（`src/data/registry.db` (`evidence_events` table)、WAL、行は不変で遅延保持期間あり）で、古さは読み取り時に導出されます——には専用ページがあります：[エビデンス台帳](long-running-tasks-gates-evidence-ledger-ja)。ここでループを閉じるのは、それを読むゲートです：
 
 `taskflow_finish.py` は DONE 遷移を三つの検査で順にゲートします：
 

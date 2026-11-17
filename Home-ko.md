@@ -6,21 +6,21 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 
 | 주제 | 소스 |
 | :--- | :--- |
-| [사용자 로그인(계정 보호)](auth-ko) | `wiki/auth` |
 | [🔎 Code Intel: 서브에이전트를 위한 4계층 코드 검색](code-intel-ko) | `wiki/code-intel` |
 | [🧭 컨텍스트 거버넌스: 영속화, 축출, 슬라이스와 오버플로 클립](context-governance-ko) | `wiki/context-governance` |
 | [🗜️ 축출, 미디어, 오버플로](context-governance-eviction-ko) | `wiki/context-governance/eviction` |
 | [🧱 안정적인 시스템 프롬프트와 리마인더 층](context-governance-system-reminder-ko) | `wiki/context-governance/system-reminder` |
 | [🔧 도구 결과 보강 큐](context-governance-tool-result-enrichment-ko) | `wiki/context-governance/tool-result-enrichment` |
+| [🐞 디버그 루프: 브라우저 캡처와 LSP 편집 시점 진단](debug-loop-ko) | `wiki/debug-loop` |
 | [평가](evals-ko) | `wiki/evals` |
-| [SWE-Bench(host harness)](evals-swe-bench-ko) | `wiki/evals/SWE-Bench` |
 | [경험 체계 아키텍처](experience-ko) | `wiki/experience` |
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
+| [🏢 베어메탈 Fleet: 테넌트당 Sherry 프로세스 1개](fleet-ko) | `wiki/fleet` |
 | [GraphRAG 경로 쿼리](graph-rag-ko) | `wiki/graph-rag` |
-| [컴포저 입력 트리거](input-triggers-ko) | `wiki/input-triggers` |
 | [🔁 LDW 리플레이](ldw-ko) | `wiki/ldw` |
 | [🔁 LLM 재시도 예산과 카운트](llm-retry-ko) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 그래프 계층](llm-wiki-ko) | `wiki/llm-wiki` |
+| [🧠 로컬 모델 daemon: Embed, Reranker, 로컬 Chat](local-model-daemons-ko) | `wiki/local-model-daemons` |
 | [⏳ 장시간 실행 작업: TaskFlow, 예산, 데드라인, 메모리, 연속성](long-running-tasks-ko) | `wiki/long-running-tasks` |
 | [🧩 TaskFlow 엔진 — DAG, 재시도, 예산, 데드라인과 보드](long-running-tasks-engine-ko) | `wiki/long-running-tasks/engine` |
 | [🚦 판정 게이트 — 스텝이나 플로우가 "완료"인지 누가 결정하는가](long-running-tasks-gates-ko) | `wiki/long-running-tasks/gates` |
@@ -29,10 +29,10 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🧠 메모리와 연속성](long-running-tasks-memory-ko) | `wiki/long-running-tasks/memory` |
 | [TaskFlow — DAG 의존성을 갖춘 영속적 다중 단계 태스크 플로우](long-running-tasks-taskflow-ko) | `wiki/long-running-tasks/taskflow` |
 | [TaskFlow 기반 계획 및 규율 레이어](long-running-tasks-todolist-ko) | `wiki/long-running-tasks/todolist` |
-| [📦 TodoList 데이터 레이어 — 계획, Boulder, 원장, todos.db](long-running-tasks-todolist-data-ko) | `wiki/long-running-tasks/todolist/data` |
+| [📦 TodoList 데이터 레이어 — 계획, Boulder, 원장, registry.db](long-running-tasks-todolist-data-ko) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 강제 레이어 — E1–E7와 오케스트레이터 규율](long-running-tasks-todolist-enforcement-ko) | `wiki/long-running-tasks/todolist/enforcement` |
 | [🔁 런어웨이 루프 방지: 가드, 브레이커, 크래시 게이팅](loop-prevention-ko) | `wiki/loop-prevention` |
-| [🖼️ 미디어 파이프라인: 압축, 네이티브 읽기, 히스토리 예산, Artifact](media-pipeline-ko) | `wiki/media-pipeline` |
+| [🖼️ 미디어 파이프라인: 압축, 네이티브 읽기, 히스토리 예산, Artifact, 이미지 생성](media-pipeline-ko) | `wiki/media-pipeline` |
 | [패키지 데스크톱 시작 신뢰성](packaged-desktop-ko) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute 플랜 모드](plan-mode-ko) | `wiki/plan-mode` |
 | [🧰 프로그래매틱 도구 호출(PTC)](ptc-ko) | `wiki/ptc` |

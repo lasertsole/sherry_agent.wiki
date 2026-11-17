@@ -35,6 +35,8 @@ LDW 核心整体 vendored 在 `vendor/ldw/`，导入时安装最小的 `deepagen
 
 重放阈值刻意保持惰性：低频计划永远不用承担 LDW 的装配成本。计划在达到阈值（默认 3）时才从当前 TaskFlow flow 编译，而不是由 skill review 提前编译。
 
+`plan_key` 对 LDW 是**任务目标感知**的：重放/编译 key 会把 TaskFlow flow 的 `state.description` 混入计划 identity。两个任务共用一个 plan 文件时，各自拥有独立的重放计数、journal 和编译脚本；description 为空时保持原有的路径 key。知识存储（handoff tree、skill review）仍然只用路径 identity——目标隔离只作用于 LDW。旧的路径 key 脚本和计数会留在原处并被忽略，可以安全删除。
+
 `variant_input` 是当前任务的具体输入。它会进入每个 step 的 prompt，因此也进入 journal key；同一计划换变体不会命中旧缓存。step 后缀也属于 `agent_type`，因为 PTC 脚本是按 step 隔离的。
 
 ## 🧱 编译与产物
@@ -54,7 +56,7 @@ skills/auto/<owning-skill>/scripts/ldw__<plan_key>.py
 skills/auto/<owning-skill>/scripts/ptc__<plan_key>__<step_id>.py
 ```
 
-LDW 脚本把 `PLAN_KEY`、`REQUIRED_AGENT_TYPES` 和 `WORKFLOW_META` 存为 Python 模块常量。它不存闭包、源码字符串或 `workflow.json` 边车文件。写入器使用 Python 字面量而不是 JSON 文本，因为 `json.dumps` 会输出小写 `true` / `false` / `null`，包含 `additionalProperties: false` 的 schema 因此会让脚本无法加载。
+LDW 脚本把 `PLAN_KEY`、`REQUIRED_AGENT_TYPES` 和 `WORKFLOW_META` 存为 Python 模块常量。它不存闭包、源码字符串或 `workflow.json` 边车文件。写入器使用 Python 字面量而不是 JSON 文本，因为 `json.dumps` 会输出小写 `true` / `false` / `null`，包含 `additionalProperties: false` 的 schema 因此会让脚本无法加载。加载器从不 `exec_module` 该文件：它只对这三个字面量赋值做 AST 解析，遇到其他内容（导入、调用、额外名称）一律拒绝，因此被篡改的脚本不会以编排器权限执行。
 
 ## ⚙️ 运行时与 Journal
 
@@ -62,7 +64,7 @@ LDW 脚本把 `PLAN_KEY`、`REQUIRED_AGENT_TYPES` 和 `WORKFLOW_META` 存为 Pyt
 - leaf 复用真实 child 契约：`_assemble_child_tools` 应用角色 allow-list，并注入 code intelligence、ast-grep 和仅 executor 的 PTC。session id 通过 runnable config 传递，绝不烘进共享图。
 - leaf 的模型遵循角色 tier 和 `step_model` 覆盖。带 schema 的 leaf 强制关闭 thinking，与 child agent 结构化输出的最后一级一致。
 - journal miss 时，executor leaf 可能先用 `run_ptc` 执行该 step 的 PTC 脚本。PTC 失败会追加 `[PTC Pre-run Progress]` 并继续 ReAct；PTC 的 schema miss 是失败，绝不当作成功。
-- `src/data/workflow_runs.db` 上的 `SqliteWorkflowStore` 支持跨进程恢复。相同 prompt / agent_type / model / schema 的重复重放直接返回 journal 结果，leaf 调用为零。每次结果会报告 `journal_hits` 和 `leaf_calls`。
+- `SRC_DIR/data/workflow_runs.db` 上的 `SqliteWorkflowStore` 支持跨进程恢复。相同 prompt / agent_type / model / schema 的重复重放直接返回 journal 结果，leaf 调用为零。每次结果会报告 `journal_hits` 和 `leaf_calls`。
 - 每个计划的锁串行化并发重放。`LDW["real_replay_timeout_s"]` 限制单次 LDW 运行；超时算失败并成为降级候选，而不是挂起。
 
 ## 🪜 自动 TaskFlow 降级
@@ -84,8 +86,9 @@ LDW 运行失败且 `LDW["auto_degrade_enabled"]` 打开时，适配器会从**�
 |---|---|---|
 | `LDW["enabled"]` | `True` | 总开关；False 让所有重放继续走 TaskFlow |
 | `LDW["min_replays"]` | `3` | 计划停止走 TaskFlow 并编译 LDW 脚本前的重放次数 |
+| `extraction.flow_extraction_enabled`（预设角色 → 高级） | `True` | 面向用户的编译开关，全局只读：关闭时 `action=compile`、编译缺失脚本与修复重编译都被拒绝。已存在的脚本仍可重放 |
 | `LDW["script_max_bytes"]` | `65536` | 单个 `ldw__<plan_key>.py` 的上限 |
-| `LDW["journal_path"]` | `src/data/workflow_runs.db` | 跨进程 journal 位置 |
+| `LDW["journal_path"]` | `data/workflow_runs.db` | 跨进程 journal 位置 |
 | `LDW["auto_degrade_enabled"]` | `True` | LDW 失败后创建并驱动 TaskFlow replay flow |
 | `LDW["repair_enabled"]` | `True` | 降级失败后执行 repair 抽取 / 重编译 |
 | `LDW["real_replay_timeout_s"]` | `900.0` | 单次 LDW 运行的墙钟上限 |
@@ -96,6 +99,7 @@ LDW 运行失败且 `LDW["auto_degrade_enabled"]` 打开时，适配器会从**�
 
 - 这是重放加速器，不是 sandbox，也不是重试引擎。
 - LDW leaf 继承角色工具策略；LDW 的 sandbox/deepagents 路径刻意不用。
+- journal 是**精确匹配**：对 `prompt` / `agent_type` / `model` / `schema` / `isolation` 做哈希，变体变化就重新执行。刻意不做 fuzzy 匹配，也不对 prompt 做空白/Unicode 归一化——step prompt 可能嵌入代码或结构化的上游结果，空白本身有语义，近似命中的缓存会把错误输出传给下游。miss 的代价是一次真实执行，成功后会回写。
 - 计划或变体变化会生成不同的 journal key 并重新执行；旧脚本绝不会压过当前 prompt。
 - 重新执行的失败 step 的副作用不会回滚；journal 只跳过之前成功过的 step。
 - 降级时成功 step 绝不会再次 spawn。失败 step 走 TaskFlow 的 retry/judge 行为；LDW 没有独立的重试循环。

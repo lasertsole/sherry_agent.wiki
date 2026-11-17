@@ -35,6 +35,8 @@ The main agent has a `workflow_replay` tool (main-only):
 
 The replay threshold is deliberately lazy: low-frequency plans never pay the LDW setup cost. A plan is compiled at the threshold (default 3) from its current TaskFlow flow, not eagerly by skill review.
 
+`plan_key` is **goal-aware** for LDW: the replay/compile key mixes the TaskFlow flow's `state.description` with the plan identity. Two tasks that share one plan file therefore get separate replay counters, journals and compiled scripts; an empty description keeps the historical path-based key. The knowledge store (handoff trees, skill review) still uses the path-only identity — goal scoping applies only to LDW. Old path-key scripts and counters are left in place and ignored; they are safe to delete.
+
 `variant_input` is the current task's concrete input. It is injected into every step prompt and therefore enters the journal key; the same plan with a different variant does not hit the old cache. The step suffix is also part of `agent_type`, because PTC scripts are step-scoped.
 
 ## 🧱 Compilation and Artifacts
@@ -54,7 +56,7 @@ skills/auto/<owning-skill>/scripts/ldw__<plan_key>.py
 skills/auto/<owning-skill>/scripts/ptc__<plan_key>__<step_id>.py
 ```
 
-The LDW script stores `PLAN_KEY`, `REQUIRED_AGENT_TYPES`, and `WORKFLOW_META` as Python module constants. It does not store closures, source strings, or `workflow.json` sidecars. The writer uses Python literals, not JSON text, because `json.dumps` emits lowercase `true` / `false` / `null` and a schema containing `additionalProperties: false` otherwise makes the script unloadable.
+The LDW script stores `PLAN_KEY`, `REQUIRED_AGENT_TYPES`, and `WORKFLOW_META` as Python module constants. It does not store closures, source strings, or `workflow.json` sidecars. The writer uses Python literals, not JSON text, because `json.dumps` emits lowercase `true` / `false` / `null` and a schema containing `additionalProperties: false` otherwise makes the script unloadable. The loader never `exec_module`s the file: it AST-parses those three literal assignments and refuses anything else (an import, a call, an extra name), so a tampered script cannot run with the orchestrator's permissions.
 
 ## ⚙️ Runtime and Journal
 
@@ -62,7 +64,7 @@ The LDW script stores `PLAN_KEY`, `REQUIRED_AGENT_TYPES`, and `WORKFLOW_META` as
 - Leaves reuse the real child contract: `_assemble_child_tools` applies the role allow-list and injects code intelligence, ast-grep, and executor-only PTC. The session id travels through the runnable config; it is never baked into a shared graph.
 - The leaf's model follows the role tier and `step_model` override. A schema-bound leaf forces thinking off, matching the child agent's structured-output last resort.
 - On a journal miss an executor leaf may run the step's PTC script through `run_ptc` first. PTC failure appends `[PTC Pre-run Progress]` and continues with ReAct; a PTC schema miss is a failure, never success.
-- `SqliteWorkflowStore` at `src/data/workflow_runs.db` backs cross-process resume. A repeat replay with the same prompt / agent_type / model / schema returns the journaled result with zero leaf calls. The per-run result reports `journal_hits` and `leaf_calls`.
+- `SqliteWorkflowStore` at `SRC_DIR/data/workflow_runs.db` backs cross-process resume. A repeat replay with the same prompt / agent_type / model / schema returns the journaled result with zero leaf calls. The per-run result reports `journal_hits` and `leaf_calls`.
 - Per-plan locks serialize concurrent replay. `LDW["real_replay_timeout_s"]` bounds one LDW run; a timeout is a failed run and therefore a fallback candidate, not a hang.
 
 ## 🪜 Automatic TaskFlow Fallback
@@ -84,8 +86,9 @@ When steps failed, `repair_extraction` reads the replay flow's child handoffs, m
 |---|---|---|
 | `LDW["enabled"]` | `True` | Master switch; False keeps every replay on the TaskFlow path |
 | `LDW["min_replays"]` | `3` | Replays before a plan stops using TaskFlow and compiles an LDW script |
+| `extraction.flow_extraction_enabled` (Presets & Role → Advanced) | `True` | User-facing compile switch, global-only: `action=compile`, compile-on-miss and the repair recompile refuse while it is off. An EXISTING script still replays |
 | `LDW["script_max_bytes"]` | `65536` | Cap for one `ldw__<plan_key>.py` |
-| `LDW["journal_path"]` | `src/data/workflow_runs.db` | Cross-process journal location |
+| `LDW["journal_path"]` | `data/workflow_runs.db` | Cross-process journal location |
 | `LDW["auto_degrade_enabled"]` | `True` | Create and drive a TaskFlow replay flow after an LDW failure |
 | `LDW["repair_enabled"]` | `True` | Run repair extraction / recompile after a fallback failure |
 | `LDW["real_replay_timeout_s"]` | `900.0` | Wall-clock ceiling for one LDW run |
@@ -96,6 +99,7 @@ When steps failed, `repair_extraction` reads the replay flow's child handoffs, m
 
 - This is a replay accelerator, not a sandbox or a retry engine.
 - LDW leaves inherit the role tool policy; the LDW sandbox/deepagents path is deliberately unused.
+- The journal matches EXACTLY: `prompt` / `agent_type` / `model` / `schema` / `isolation` are hashed, and a changed variant re-executes. Fuzzy matching and whitespace/Unicode normalization of the prompt are deliberately absent — a step prompt can embed code or structured upstream results where whitespace is semantic, so a near-match cached result could seed downstream steps with the wrong output. A miss costs one real execution and writes the success back.
 - A changed plan or variant produces a different journal key and re-executes; a stale script is never trusted over the current prompt.
 - Side effects of a re-run failed step are not rolled back; the journal skips only steps that previously succeeded.
 - Successful steps are never spawned again in a fallback. Failed steps use TaskFlow retry/judge behavior; there is no separate LDW retry loop.
