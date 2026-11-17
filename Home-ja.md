@@ -15,7 +15,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [評価](evals-ja) | `wiki/evals` |
 | [経験システムアーキテクチャ](experience-ja) | `wiki/experience` |
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
-| [🏢 ベアメタル Fleet：テナントごとに 1 つの Sherry プロセス](fleet-ja) | `wiki/fleet` |
+| [🏢 Fleet デプロイ：テナントごとに 1 つの Sherry cell](fleet-ja) | `wiki/fleet` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
 | [🔁 LDW リプレイ](ldw-ja) | `wiki/ldw` |
 | [🔁 LLM リトライ予算とカウント](llm-retry-ja) | `wiki/llm-retry` |

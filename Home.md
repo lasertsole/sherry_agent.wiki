@@ -15,7 +15,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [Evaluations](evals) | `wiki/evals` |
 | [Experience System Architecture](experience) | `wiki/experience` |
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
-| [🏢 Bare-Metal Fleet: One Sherry Process per Tenant](fleet) | `wiki/fleet` |
+| [🏢 Fleet Deployment: One Sherry Cell per Tenant](fleet) | `wiki/fleet` |
 | [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
 | [🔁 LDW Replay](ldw) | `wiki/ldw` |
 | [🔁 LLM Retry Budget & Counting](llm-retry) | `wiki/llm-retry` |
