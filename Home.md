@@ -17,6 +17,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
 | [🏢 Fleet Deployment: One Sherry Cell per Tenant](fleet) | `wiki/fleet` |
 | [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
+| [🛡️ High-Risk Operation Guard](high-risk-guard) | `wiki/high-risk-guard` |
 | [🔁 LDW Replay](ldw) | `wiki/ldw` |
 | [🔁 LLM Retry Budget & Counting](llm-retry) | `wiki/llm-retry` |
 | [🧠 LLM Wiki Graph Layer](llm-wiki) | `wiki/llm-wiki` |

@@ -17,6 +17,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
 | [🏢 Fleet 배포: 테넌트당 Sherry cell 1개](fleet-ko) | `wiki/fleet` |
 | [GraphRAG 경로 쿼리](graph-rag-ko) | `wiki/graph-rag` |
+| [🛡️ 고위험 작업 보호](high-risk-guard-ko) | `wiki/high-risk-guard` |
 | [🔁 LDW 리플레이](ldw-ko) | `wiki/ldw` |
 | [🔁 LLM 재시도 예산과 카운트](llm-retry-ko) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 그래프 계층](llm-wiki-ko) | `wiki/llm-wiki` |

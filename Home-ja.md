@@ -17,6 +17,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
 | [🏢 Fleet デプロイ：テナントごとに 1 つの Sherry cell](fleet-ja) | `wiki/fleet` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
+| [🛡️ 高リスク操作の保護](high-risk-guard-ja) | `wiki/high-risk-guard` |
 | [🔁 LDW リプレイ](ldw-ja) | `wiki/ldw` |
 | [🔁 LLM リトライ予算とカウント](llm-retry-ja) | `wiki/llm-retry` |
 | [🧠 LLM Wiki グラフ層](llm-wiki-ja) | `wiki/llm-wiki` |

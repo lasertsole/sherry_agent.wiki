@@ -17,6 +17,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🛡️ 文件写入安全](file-safety-zh) | `wiki/file-safety` |
 | [🏢 Fleet 部署：每租户一个 Sherry cell](fleet-zh) | `wiki/fleet` |
 | [GraphRAG 路径查询](graph-rag-zh) | `wiki/graph-rag` |
+| [🛡️ 高危操作防护](high-risk-guard-zh) | `wiki/high-risk-guard` |
 | [🔁 LDW 重放](ldw-zh) | `wiki/ldw` |
 | [🔁 LLM 重试预算与计数](llm-retry-zh) | `wiki/llm-retry` |
 | [🧠 LLM Wiki 图层](llm-wiki-zh) | `wiki/llm-wiki` |
