@@ -32,6 +32,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [Planning & Discipline Layer on top of TaskFlow](long-running-tasks-todolist) | `wiki/long-running-tasks/todolist` |
 | [📦 TodoList Data Layer — Plans, Boulder, Ledger & registry.db](long-running-tasks-todolist-data) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList Enforcement Layer — E1–E7 & Orchestrator Doctrine](long-running-tasks-todolist-enforcement) | `wiki/long-running-tasks/todolist/enforcement` |
+| [🛠️ WorkMode Sub-Mechanisms — Task-Level Reliability & Coordination](long-running-tasks-workmode) | `wiki/long-running-tasks/workmode` |
 | [🔁 Runaway-Loop Prevention: Guards, Breakers & Crash Gating](loop-prevention) | `wiki/loop-prevention` |
 | [🖼️ Media Pipeline: Compression, Native Reads, History Budget, Artifacts & Generation](media-pipeline) | `wiki/media-pipeline` |
 | [Packaged Desktop Startup Reliability](packaged-desktop) | `wiki/packaged-desktop` |

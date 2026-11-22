@@ -32,6 +32,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [TaskFlow 上の計画・規律レイヤー](long-running-tasks-todolist-ja) | `wiki/long-running-tasks/todolist` |
 | [📦 TodoList データレイヤー — プラン、Boulder、台帳、registry.db](long-running-tasks-todolist-data-ja) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 強制レイヤー — E1–E7 とオーケストレーター規律](long-running-tasks-todolist-enforcement-ja) | `wiki/long-running-tasks/todolist/enforcement` |
+| [🛠️ WorkMode サブメカニズム — タスクレベルの信頼性と調整](long-running-tasks-workmode-ja) | `wiki/long-running-tasks/workmode` |
 | [🔁 暴走ループ防止：ガード、ブレーカー、クラッシュゲーティング](loop-prevention-ja) | `wiki/loop-prevention` |
 | [🖼️ メディアパイプライン：圧縮、ネイティブ読み込み、履歴予算、Artifact、画像生成](media-pipeline-ja) | `wiki/media-pipeline` |
 | [パッケージ版デスクトップの起動信頼性](packaged-desktop-ja) | `wiki/packaged-desktop` |

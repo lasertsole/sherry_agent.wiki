@@ -32,6 +32,7 @@
 - [판정 게이트](long-running-tasks-gates-ko)
 - [증거 원장](long-running-tasks-gates-evidence-ledger-ko)
 - [동시성 레인](long-running-tasks-lanes-ko)
+- [WorkMode 하위 메커니즘](long-running-tasks-workmode-ko)
 - [미참조 플로 고아 GC](#-미참조-플로-고아-gc)
 - [디스패치 직렬화와 멱등 플래닝](#-dispatch-serialization--idempotent-planning)
 - [설정 레지스트리](#-설정-레지스트리)

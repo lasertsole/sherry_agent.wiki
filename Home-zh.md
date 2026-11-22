@@ -32,6 +32,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [规划与纪律层 — 建立在 TaskFlow 之上](long-running-tasks-todolist-zh) | `wiki/long-running-tasks/todolist` |
 | [📦 TodoList 数据层 — 计划、Boulder、账本与 registry.db](long-running-tasks-todolist-data-zh) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 强制执行层 — E1–E7 与编排纪律](long-running-tasks-todolist-enforcement-zh) | `wiki/long-running-tasks/todolist/enforcement` |
+| [🛠️ WorkMode 子机制 — 任务级可靠性与协调](long-running-tasks-workmode-zh) | `wiki/long-running-tasks/workmode` |
 | [🔁 失控循环防护：护栏、熔断器与崩溃门控](loop-prevention-zh) | `wiki/loop-prevention` |
 | [🖼️ 媒体流水线：压缩、原生读取、历史预算、Artifact 与图片生成](media-pipeline-zh) | `wiki/media-pipeline` |
 | [打包桌面端启动可靠性](packaged-desktop-zh) | `wiki/packaged-desktop` |

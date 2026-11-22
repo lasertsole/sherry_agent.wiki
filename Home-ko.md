@@ -32,6 +32,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [TaskFlow 기반 계획 및 규율 레이어](long-running-tasks-todolist-ko) | `wiki/long-running-tasks/todolist` |
 | [📦 TodoList 데이터 레이어 — 계획, Boulder, 원장, registry.db](long-running-tasks-todolist-data-ko) | `wiki/long-running-tasks/todolist/data` |
 | [🛡️ TodoList 강제 레이어 — E1–E7와 오케스트레이터 규율](long-running-tasks-todolist-enforcement-ko) | `wiki/long-running-tasks/todolist/enforcement` |
+| [🛠️ WorkMode 하위 메커니즘 — 작업 수준 신뢰성과 조율](long-running-tasks-workmode-ko) | `wiki/long-running-tasks/workmode` |
 | [🔁 런어웨이 루프 방지: 가드, 브레이커, 크래시 게이팅](loop-prevention-ko) | `wiki/loop-prevention` |
 | [🖼️ 미디어 파이프라인: 압축, 네이티브 읽기, 히스토리 예산, Artifact, 이미지 생성](media-pipeline-ko) | `wiki/media-pipeline` |
 | [패키지 데스크톱 시작 신뢰성](packaged-desktop-ko) | `wiki/packaged-desktop` |

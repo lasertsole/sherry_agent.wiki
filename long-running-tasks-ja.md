@@ -32,6 +32,7 @@
 - [判定ゲート](long-running-tasks-gates-ja)
 - [エビデンス台帳](long-running-tasks-gates-evidence-ledger-ja)
 - [並行レーン](long-running-tasks-lanes-ja)
+- [WorkMode サブメカニズム](long-running-tasks-workmode-ja)
 - [未参照フロー孤児 GC](#-未参照フロー孤児-gc)
 - [ディスパッチ直列化と冪等プランニング](#-dispatch-serialization--idempotent-planning)
 - [設定レジストリ](#-設定レジストリ)

@@ -32,6 +32,7 @@ Source of truth: `agent/tools/taskflow/**`, `agent/tools/memory.py`, `agent/midd
 - [Judgement Gates](long-running-tasks-gates)
 - [Evidence Ledger](long-running-tasks-gates-evidence-ledger)
 - [Concurrency Lanes](long-running-tasks-lanes)
+- [WorkMode Sub-Mechanisms](long-running-tasks-workmode)
 - [Unreferenced-Flow Orphan GC](#-unreferenced-flow-orphan-gc)
 - [Dispatch Serialization & Idempotent Planning](#-dispatch-serialization--idempotent-planning)
 - [Configuration Registry](#-configuration-registry)

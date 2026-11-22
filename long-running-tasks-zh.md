@@ -32,6 +32,7 @@
 - [判断门](long-running-tasks-gates-zh)
 - [证据账本](long-running-tasks-gates-evidence-ledger-zh)
 - [并发 Lane](long-running-tasks-lanes-zh)
+- [WorkMode 子机制](long-running-tasks-workmode-zh)
 - [无引用孤儿回收](#-无引用孤儿回收)
 - [派发串行化与幂等规划](#-dispatch-serialization--idempotent-planning)
 - [配置注册表](#-配置注册表)
