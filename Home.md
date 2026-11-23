@@ -14,6 +14,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🐞 Debug Loop: Browser Capture & LSP Edit-Time Diagnostics](debug-loop) | `wiki/debug-loop` |
 | [Evaluations](evals) | `wiki/evals` |
 | [🧪 Eval-Proven Practices in the Product](evals-product-practices) | `wiki/evals/product-practices` |
+| [🛡️ B-Class Eval Practices in the Product](evals-product-practices-b) | `wiki/evals/product-practices-b` |
 | [Experience System Architecture](experience) | `wiki/experience` |
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
 | [🏢 Fleet Deployment: One Sherry Cell per Tenant](fleet) | `wiki/fleet` |

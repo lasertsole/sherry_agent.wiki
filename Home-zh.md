@@ -14,6 +14,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🐞 调试闭环：浏览器捕获 + LSP 编辑期诊断](debug-loop-zh) | `wiki/debug-loop` |
 | [评测](evals-zh) | `wiki/evals` |
 | [🧪 产品侧的评测实战经验](evals-product-practices-zh) | `wiki/evals/product-practices` |
+| [🛡️ 产品侧的 B 类评测实战经验](evals-product-practices-b-zh) | `wiki/evals/product-practices-b` |
 | [经验体系架构](experience-zh) | `wiki/experience` |
 | [🛡️ 文件写入安全](file-safety-zh) | `wiki/file-safety` |
 | [🏢 Fleet 部署：每租户一个 Sherry cell](fleet-zh) | `wiki/fleet` |

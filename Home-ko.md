@@ -14,6 +14,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🐞 디버그 루프: 브라우저 캡처와 LSP 편집 시점 진단](debug-loop-ko) | `wiki/debug-loop` |
 | [평가](evals-ko) | `wiki/evals` |
 | [🧪 프로덕트 측 평가 실전 지식](evals-product-practices-ko) | `wiki/evals/product-practices` |
+| [🛡️ 프로덕트 측 B클래스 평가 실전 경험](evals-product-practices-b-ko) | `wiki/evals/product-practices-b` |
 | [경험 체계 아키텍처](experience-ko) | `wiki/experience` |
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
 | [🏢 Fleet 배포: 테넌트당 Sherry cell 1개](fleet-ko) | `wiki/fleet` |

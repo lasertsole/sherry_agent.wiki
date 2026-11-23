@@ -14,6 +14,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🐞 デバッグループ：ブラウザ捕捉と LSP 編集時診断](debug-loop-ja) | `wiki/debug-loop` |
 | [評価](evals-ja) | `wiki/evals` |
 | [🧪 プロダクト側の評価実践知見](evals-product-practices-ja) | `wiki/evals/product-practices` |
+| [🛡️ プロダクト側の B クラス評価実践知見](evals-product-practices-b-ja) | `wiki/evals/product-practices-b` |
 | [経験システムアーキテクチャ](experience-ja) | `wiki/experience` |
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
 | [🏢 Fleet デプロイ：テナントごとに 1 つの Sherry cell](fleet-ja) | `wiki/fleet` |
