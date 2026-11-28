@@ -16,6 +16,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🧪 Eval-Proven Practices in the Product](evals-product-practices) | `wiki/evals/product-practices` |
 | [🛡️ B-Class Eval Practices in the Product](evals-product-practices-b) | `wiki/evals/product-practices-b` |
 | [Experience System Architecture](experience) | `wiki/experience` |
+| [Expert Team Mode](expert-team) | `wiki/expert-team` |
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
 | [🏢 Fleet Deployment: One Sherry Cell per Tenant](fleet) | `wiki/fleet` |
 | [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
