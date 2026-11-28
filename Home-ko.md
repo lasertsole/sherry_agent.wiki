@@ -37,6 +37,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🛠️ WorkMode 하위 메커니즘 — 작업 수준 신뢰성과 조율](long-running-tasks-workmode-ko) | `wiki/long-running-tasks/workmode` |
 | [🔁 런어웨이 루프 방지: 가드, 브레이커, 크래시 게이팅](loop-prevention-ko) | `wiki/loop-prevention` |
 | [🖼️ 미디어 파이프라인: 압축, 네이티브 읽기, 히스토리 예산, Artifact, 이미지 생성](media-pipeline-ko) | `wiki/media-pipeline` |
+| [미팅 모드](meeting-mode-ko) | `wiki/meeting-mode` |
 | [패키지 데스크톱 시작 신뢰성](packaged-desktop-ko) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute 플랜 모드](plan-mode-ko) | `wiki/plan-mode` |
 | [🧰 프로그래매틱 도구 호출(PTC)](ptc-ko) | `wiki/ptc` |
@@ -49,6 +50,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🗜️ 컨텍스트 압축: Summarization 미들웨어](summarization-ko) | `wiki/summarization` |
 | [🧠 Summarization 내부 — 트렁케이트, 컴팩트, 요약, 가드](summarization-internals-ko) | `wiki/summarization/internals` |
 | [🧭 Summarization 트리거 — 라이프사이클 T1–T5와 오버플로 라우팅](summarization-triggers-ko) | `wiki/summarization/triggers` |
+| [슈퍼 에이전트](super-agent-ko) | `wiki/super-agent` |
 | [위협 모델](threat-model-ko) | `wiki/threat-model` |
 | [Session Token 예산](token-budget-ko) | `wiki/token-budget` |
 | [🛡️ 200K MAX_TOKEN 가드](token-guard-ko) | `wiki/token-guard` |

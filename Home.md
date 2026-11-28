@@ -37,6 +37,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🛠️ WorkMode Sub-Mechanisms — Task-Level Reliability & Coordination](long-running-tasks-workmode) | `wiki/long-running-tasks/workmode` |
 | [🔁 Runaway-Loop Prevention: Guards, Breakers & Crash Gating](loop-prevention) | `wiki/loop-prevention` |
 | [🖼️ Media Pipeline: Compression, Native Reads, History Budget, Artifacts & Generation](media-pipeline) | `wiki/media-pipeline` |
+| [Meeting Mode](meeting-mode) | `wiki/meeting-mode` |
 | [Packaged Desktop Startup Reliability](packaged-desktop) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute Plan Mode](plan-mode) | `wiki/plan-mode` |
 | [🧰 Programmatic Tool Calling (PTC)](ptc) | `wiki/ptc` |
@@ -49,6 +50,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🗜️ Context Compaction: the Summarization Middleware](summarization) | `wiki/summarization` |
 | [🧠 Summarization Internals — Truncate, Compact, Summary & Guards](summarization-internals) | `wiki/summarization/internals` |
 | [🧭 Summarization Triggers — Lifecycle T1–T5 & Overflow Routing](summarization-triggers) | `wiki/summarization/triggers` |
+| [Super Agent](super-agent) | `wiki/super-agent` |
 | [Threat Model](threat-model) | `wiki/threat-model` |
 | [Session Token Budget](token-budget) | `wiki/token-budget` |
 | [🛡️ 200K MAX_TOKEN Guard](token-guard) | `wiki/token-guard` |

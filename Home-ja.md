@@ -37,6 +37,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🛠️ WorkMode サブメカニズム — タスクレベルの信頼性と調整](long-running-tasks-workmode-ja) | `wiki/long-running-tasks/workmode` |
 | [🔁 暴走ループ防止：ガード、ブレーカー、クラッシュゲーティング](loop-prevention-ja) | `wiki/loop-prevention` |
 | [🖼️ メディアパイプライン：圧縮、ネイティブ読み込み、履歴予算、Artifact、画像生成](media-pipeline-ja) | `wiki/media-pipeline` |
+| [ミーティングモード](meeting-mode-ja) | `wiki/meeting-mode` |
 | [パッケージ版デスクトップの起動信頼性](packaged-desktop-ja) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute プランモード](plan-mode-ja) | `wiki/plan-mode` |
 | [🧰 プログラム的ツール呼び出し（PTC）](ptc-ja) | `wiki/ptc` |
@@ -49,6 +50,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🗜️ コンテキスト圧縮：Summarization ミドルウェア](summarization-ja) | `wiki/summarization` |
 | [🧠 Summarization 内部 — 切り詰め、圧縮、要約、ガード](summarization-internals-ja) | `wiki/summarization/internals` |
 | [🧭 Summarization トリガー — ライフサイクル T1–T5 とオーバーフロー判定](summarization-triggers-ja) | `wiki/summarization/triggers` |
+| [スーパーエージェント](super-agent-ja) | `wiki/super-agent` |
 | [脅威モデル](threat-model-ja) | `wiki/threat-model` |
 | [Session Token 予算](token-budget-ja) | `wiki/token-budget` |
 | [🛡️ 200K MAX_TOKEN ガード](token-guard-ja) | `wiki/token-guard` |

@@ -37,6 +37,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🛠️ WorkMode 子机制 — 任务级可靠性与协调](long-running-tasks-workmode-zh) | `wiki/long-running-tasks/workmode` |
 | [🔁 失控循环防护：护栏、熔断器与崩溃门控](loop-prevention-zh) | `wiki/loop-prevention` |
 | [🖼️ 媒体流水线：压缩、原生读取、历史预算、Artifact 与图片生成](media-pipeline-zh) | `wiki/media-pipeline` |
+| [会议模式](meeting-mode-zh) | `wiki/meeting-mode` |
 | [打包桌面端启动可靠性](packaged-desktop-zh) | `wiki/packaged-desktop` |
 | [Plan-Then-Execute 计划模式](plan-mode-zh) | `wiki/plan-mode` |
 | [🧰 程序化工具调用（PTC）](ptc-zh) | `wiki/ptc` |
@@ -49,6 +50,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🗜️ 上下文压缩：Summarization 中间件](summarization-zh) | `wiki/summarization` |
 | [🧠 摘要压缩内部机制 — 截断、压缩、摘要与护栏](summarization-internals-zh) | `wiki/summarization/internals` |
 | [🧭 摘要压缩触发 — 生命周期 T1–T5 与溢出路由](summarization-triggers-zh) | `wiki/summarization/triggers` |
+| [超级智能体](super-agent-zh) | `wiki/super-agent` |
 | [威胁模型](threat-model-zh) | `wiki/threat-model` |
 | [Session Token 预算](token-budget-zh) | `wiki/token-budget` |
 | [🛡️ 200K MAX_TOKEN 强制闸门](token-guard-zh) | `wiki/token-guard` |
