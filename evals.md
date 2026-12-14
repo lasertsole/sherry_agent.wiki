@@ -30,8 +30,12 @@ projects, and two report analyzers (`context_analyzer`, `code_intel_tracker`).
 Those two are thin adapters over the product layer's `pub.func.session_report`
 analyzers — shared algorithms, eval-only report shapes — and token folding
 delegates to the product's `session_tokens()`; there is no second copy of the
-tracking code. Every suite is dataset-optional by contract: a missing
-dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
+tracking code. `runtime_trace.py` adds a per-agent breakdown: the DeepSWE local
+worker collects each agent's token input/output, cache reads/writes, iterations,
+cost, tool frequency, compressions, interceptions and guardrail decisions into
+`report.json["runtime_trace"]` (main agent, every descendant subagent, and an
+aggregate). Every read is fail-open. Every suite is dataset-optional by contract:
+a missing dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
 | Coding capability | Self-designed coding tasks and the shipped prompt arms | `evals/coding_capability/` |
 | External benches | Bridged coding benchmarks and harness adapters | `evals/` |
 
@@ -45,8 +49,9 @@ dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
   the model, the git revision and the exact command.
 - A clean diff is part of the verdict: a change under `tests/` or a broken
   PASS_TO_PASS is not a success, even when the target test passes.
-- Token and cost figures that cover only the main session must say so; child
-  session usage is currently not aggregated by every report.
+- Token and cost figures that cover only the main session must say so; where a
+  report carries `runtime_trace`, child sessions are broken out per agent and
+  the `aggregate` block sums them with a cache-hit rate.
 
 ## Running
 
@@ -66,6 +71,13 @@ the host proxy into every container, and a dead proxy makes the benchmark's own
 localhost tests fail) and verifiers are built with `--network none` (WSL2 has no
 nftables, so a build-time bridge cannot be set up).
 
+`SHERRY_EVAL_SLIM_PROMPT=true` drops the skills index and the `## Skill
+References` block from the cached system prompt at session binding (via
+`StateKey.WORKSPACE_SKIP_SKILLS`), so a benchmark run does not pay for skill
+descriptions its tasks never use; the persona and the file-reference block
+stay. It is read once at binding and fails open (a broken read keeps the
+skills); the product surface is unaffected.
+
 Each run writes `evals/results/deepswe/<run_id>/` with `eval_report.json` and the
 per-task diffs. The directory is gitignored; this wiki records the stable
 conclusions.
@@ -76,20 +88,21 @@ DeepSWE drives the real main agent, so the harness states the rules it needs and
 then verifies them instead of trusting the prompt:
 
 - **Orchestration gate** — before any file edit or child spawn the agent must
-  have called `todowrite` and opened one TaskFlow flow (`taskflow_flow` with
+  have called `todo` and opened one TaskFlow flow (`taskflow` with
   `action="plan"`); otherwise the mutating tool answers with the rule. The
   counters are bucketed PER SESSION, because a suite drives every task in one
   process. The session comes from the graph STATE: the product invokes its graph
   with `input={"session_id": …}` and `runtime.context` stays empty, while
   `thread_id` is the checkpointer's integer hash and NOT a session id. An
-  earlier task's planning never unlocks a later task, a read-only `todoread` is
-  not planning, and a child agent is counted but never gated (it has no
-  `todowrite`/`taskflow_flow`). Usage is counted per tool and reported
+  earlier task's planning never unlocks a later task, a read-only `todo` is
+  not planning, and a child agent is counted but never gated (the harness gate
+  applies to the main agent; children may now have a session-local `todo`, but
+  never `taskflow`). Usage is counted per tool and reported
   (`orchestration_compliant`, plus each task's own `orchestration_gate`).
 - **Acceptance checklist** — the task text's decidable clauses (normative
   keywords such as *must* / *raise* / *reject* / *only* / *charset*) become a
-  numbered checklist in the prompt, and the gate appends it to every
-  `sessions_spawn(functional_role="reviewer")` task, so the verifier answers
+  numbered checklist in the prompt, and the gate appends it to every child
+  `sessions_spawn` task, so the child answers
   PASS/FAIL per clause instead of agreeing with the plan.
 - **Plan continuation** — the production auto-turn trigger is a server hook, so
   the harness drives the continuation itself: after each turn it reads the
@@ -134,7 +147,7 @@ The first 14 tasks in sweep order were measured across the container runs of
 2026-11-22 (`20261122_044351` … `20261122_191618`). "Best" is that task's
 strongest run; `F2P` is the benchmark's fail-to-pass set, `P2P` the
 pass-to-pass regression set that must stay green, and orchestration means both
-`todowrite` and a TaskFlow flow were used.
+`todo` and a TaskFlow flow were used.
 
 | # | Task | Lang | Best F2P | P2P | Wall clock | Orchestration |
 |---|---|---|---|---|---|---|

@@ -8,7 +8,7 @@
 
 세 도구가 모델이 여러분의 머신에서 코드를 실행하게 합니다: `terminal`(셸 명령), `python_repl`(자식 프로세스 안의 Python), 그리고 PTC의 `execute_code`(RPC 브리지로 실제 도구를 호출할 수 있는, 자식 프로세스 안의 더 긴 Python 스크립트)입니다. 환각되거나 주입된 명령 하나가 환경 변수에서 API 키를 읽거나, 프로젝트 밖에 파일을 쓰거나, 다른 프로세스를 건드릴 수 있습니다. 샌드박스 계층은 이 세 가지를 모두 제한합니다.
 
-사실의 기준(source of truth): `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `agent/tools/pub_base/sandbox_bwrap.py`, `agent/tools/pub_base/sandbox_seatbelt.py`, `agent/tools/pub_base/sandbox_win.py`, `agent/tools/pub_base/shell_resolver.py`, `agent/tools/pub_base/path_utils.py`, `agent/tools/file_tools/`, `agent/tools/terminal/core.py`, `agent/tools/python_repl.py`, `agent/tools/ptc/runner.py`, `agent/middlewares/humanInTheLoop/`, `agent/middlewares/path_guard/`.
+사실의 기준(source of truth): `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `agent/tools/pub_base/sandbox_bwrap.py`, `agent/tools/pub_base/sandbox_seatbelt.py`, `agent/tools/pub_base/sandbox_win.py`, `agent/tools/pub_base/shell_resolver.py`, `agent/tools/pub_base/path_utils.py`, `agent/tools/file_tools/`, `agent/tools/terminal/`(core.py 파사드 + `_internal/`), `agent/tools/python_repl.py`, `agent/tools/ptc/runner.py`, `agent/middlewares/humanInTheLoop/`, `agent/middlewares/path_guard/`.
 
 ## 목차
 
@@ -30,7 +30,7 @@
 | **파일시스템 쓰기** | 자식이 에이전트 사용자가 쓸 수 있는 어디든 기록 | L2 OS 샌드박스: Windows는 AppContainer, Linux / macOS는 bwrap / Seatbelt |
 | **파일시스템 읽기** | 자식이 `~/.ssh`, `.env`, 각종 자격 증명 저장소를 읽음 | L2 리드 실드(민감 경로 마스킹, Linux / macOS. Windows는 AppContainer 패키지 ID로 격리) + terminal 민감 파일 정규식 |
 | **파일 도구 경로 인자** | 도구 호출이 `read_file`에 트래버설 또는 하드 거부 경로를 요청 | §5 외부 경로 게이트 + §6 세 개의 구조적 게이트 + §7 `PathGuard`(외부 경로는 여전히 HITL 경유) |
-| **셸 명령 인자** | `terminal(commands=…)` / `python_repl(query=…)`가 자격 증명 파일을 지목 — 이들은 경로 인자가 아니라 경로 게이트가 보지 못함 | §7 `PathGuard`의 명령 스크린(하드 거부 목록만; 나머지 외부 경로는 OS 샌드박스 담당) |
+| **셸 명령 인자** | `terminal(commands=…)` / `python_repl(query=…)`가 자격 증명 파일을 지목 — 이들은 경로 인자가 아니라 경로 게이트가 보지 못함 | §7 `PathGuard`의 명령 스크린(하드 거부 바닥 + sherry 자체 허용 목록, 리터럴 `cd` 추적; 나머지 외부 경로는 OS 샌드박스 담당) |
 | **프로세스 / 세션 범위** | 자식이 네임스페이스를 공유하고 부모보다 오래 살 수 있음 | L2 `--unshare-all`, `--die-with-parent`; Windows는 Job Object(`ActiveProcessLimit`, `JobMemoryLimit`, `KILL_ON_JOB_CLOSE`) |
 | **의도적 우회** | 서버 측 호출자가 `sandbox=False`를 요청 | 사람 승인 게이트 (HITL) —— `full_access` 세션은 건너뜀. LLM 스키마는 이 플래그를 노출하지 않음 |
 | **클래스 내성 탈출** | `().__class__.__base__.__subclasses__()`가 `open`/`__import__` 없이 `os`/`subprocess`에 도달 | AST 가드(`pub_base/safe_exec.py`)가 자식 프로세스 시작 전에 dunder 속성 접근을 거부——**리터럴 `str.format`/`format_map` 필드**를 통한 dunder(`"{0.__class__}".format(x)`)도 포함. 비리터럴 템플릿은 문자열만 반환하므로 허용 |
@@ -38,9 +38,9 @@
 
 두 계층과 하나의 게이트 — 여기에 파일 도구만의 경로 방어 스택이 더해집니다:
 
-- **L1. 환경 변수 세척**(`scrub_env`): 무조건, 모든 생성 시점에서 실행. 사람이 `sandbox=False`를 승인한 경우에도 예외 없음. 비밀 이름 변수를 제거할 뿐 아니라 **시작 훅 변수**(`PYTHONPATH`, `BASH_ENV`, `ENV` 등)를 자체 허용 목록보다 높은 우선순위로 차단하여, 부모 환경을 설정한 사람이 고른 스크립트를 읽거나 모듈을 import 하는 일을 자식 프로세스에 허용하지 않습니다. 로더 변수(`LD_PRELOAD`, `LD_LIBRARY_PATH` 등)는 `SHERRY_STRICT_ENV_HIJACK=1` 일 때만 차단합니다——컨테이너 런타임이 실제로 설정하며 제거하면 모든 자식 프로세스가 시작되지 않기 때문입니다.
+- **L1. 환경 변수 세척**(`scrub_env`): 무조건, 모든 생성 시점에서 실행. 사람이 `sandbox=False`를 승인한 경우에도 예외 없음. 비밀 이름 변수를 제거할 뿐 아니라 **시작 훅 변수**(`PYTHONPATH`, `BASH_ENV`, `ENV`, `NODE_OPTIONS` 등)를 자체 허용 목록보다 높은 우선순위로 차단하여, 부모 환경을 설정한 사람이 고른 스크립트를 읽거나 모듈을 import 하는 일을 자식 프로세스에 허용하지 않습니다. 로더 변수(`LD_PRELOAD`, `LD_LIBRARY_PATH` 등)는 `SHERRY_STRICT_ENV_HIJACK=1` 일 때만 차단합니다——컨테이너 런타임이 실제로 설정하며 제거하면 모든 자식 프로세스가 시작되지 않기 때문입니다.
 - **L2. OS 네이티브 샌드박스**: Linux는 bubblewrap, macOS는 Seatbelt, Windows는 **AppContainer**(사용자별 패키지 SID가 허용된 쓰기 루트에만 접근) + **제한 토큰**(모든 권한 제거) + **Job Object**(프로세스/메모리 상한, kill-on-close) — 쓰기 봉쇄, 읽기 격리, 선택적 네트워크 차단([§2](sandbox-isolation-ko#2-os-네이티브-샌드박스-백엔드-l2) 참조).
-- **사람 승인 게이트**: 서버 측 `sandbox=False` 우회는 메인 세션에서만 가능하며 HITL 인터럽트를 거칩니다. 모델은 요청할 수 없습니다: `terminal`과 `python_repl` 호출 스키마에 `sandbox` 필드가 없고(2026-11-09 감사 H2), 정책은 서버가 소유합니다.
+- **사람 승인 게이트**: 서버 측 `sandbox=False` 우회는 메인 세션에서만 가능하며 HITL 인터럽트를 거칩니다. 모델은 요청할 수 없습니다: `terminal`과 `python_repl` 호출 스키마에 `sandbox` 필드가 없고(2026-11-09 감사 H2), 정책은 서버가 소유합니다. 사용자가 세션을 **완전 접근**으로 전환하면 그 세션에서 파생된 자식 에이전트가 그 선택을 상속합니다(spawn 시 `sandbox_operator` 표시). OS 백엔드가 없는 호스트에서도 자식이 AUTO 강등을 쓸 수 있습니다——해당 세션의 승인 게이트는 사용자가 이미 제거했기 때문입니다.
 - **PTC(`execute_code`)**: executor 전용이고 `sandbox` 플래그가 없으므로 항상 샌드박스를 요청합니다 — 자식 argv는 같은 L2 백엔드로 감싸집니다. `SANDBOX_POLICY=required`와 `auto`는 백엔드가 없으면 실행을 거부합니다——PTC에는 HITL 경로가 없어 강등하지 않습니다(명시적 `off`일 때만 샌드박스 없이 실행. [격리 §2](sandbox-isolation-ko#2-os-네이티브-샌드박스-백엔드-l2) 참조).
 - **파일 도구 경로 게이트**([격리 §5–§7](sandbox-isolation-ko#5-외부-파일-경로-게이트파일-도구)): `resolve_project_path()`의 세 개의 구조적 게이트와 `O_NOFOLLOW` I/O, 가상 경로 렌더링, 검색 컨테인먼트, 6단계 외부 경로 승인 흐름, 그리고 `PathGuard` 미들웨어 스크리닝.
 
@@ -80,7 +80,8 @@
 - **샌드박스 경로**: `backend.sandbox_shell(cmd_str)`가 shell을 제공하고 `backend.wrap(shell_argv, env, roots)`가 감쌉니다. POSIX는 `/bin/sh -c`, Windows는 AppContainer 활성 시 `cmd.exe /c`(Git Bash/MSYS2는 AppContainer 안에서 초기화할 수 없음), `SHERRY_WIN_SANDBOX_APPCONTAINER=0`이면 Git Bash로 돌아갑니다(bash가 없을 때만 `COMSPEC`). python_repl과 PTC 자식도 같은 형태입니다. 감싸진 argv는 list로 exec되고 셸 kwargs는 전혀 없습니다. `roots`는 **세션의 프로젝트 디렉터리**(`current_project_dir(session_id)` / PTC 자식의 cwd)이며 명령의 cwd와 같은 출처입니다 — 그래서 쓰기 면과 작업 디렉터리가 어긋날 수 없습니다. 저장소 밖에 바인딩한 프로젝트 디렉터리는 쓰기 가능해지고(예전에는 EROFS), 저장소 자체는 쓰기 불가가 됩니다(예전에는 가능했고, 그것이 terminal로 외부 경로 게이트를 우회하는 길이었습니다). `terminal`과 `python_repl`은 여기에 그 세션 자신의 `SESSIONS_DIR/<session_id>` 트리(`with_own_session_root`, 필요 시 생성)를 더합니다 — 파일 도구가 HITL 없이 읽고 쓰는 사적 실행 상태이며, 프로젝트가 다른 곳에 바인딩되어 있어도 자기 파일을 만들고 고치고 지울(`rm`) 수 있게 합니다. 추가되는 것은 **그 하나의** 세션 디렉터리뿐이며, 공용 sessions 루트와 다른 세션은 읽기 전용으로 남습니다. PTC는 자신의 cwd를 유지합니다.
 - **베어 실행은 기록됩니다**: 증거 원장 행이 `sandboxed: false`를 담고, 샌드박스 우회 승인 카드가 `⚠ UNSANDBOXED`와 그 의미를 표시합니다 — 승인하는 사람이 읽고, 나중에 원장을 감사해도 찾을 수 있습니다.
 - **폴백 경로(사용 가능한 백엔드 없음)**: 플랫폼에 백엔드가 없거나 정책이 `off`이거나 `probe()`가 실패한 경우 — terminal은 명령을 `" && "`로 연결하고 Git Bash가 있으면 그것을, 없으면 `shell=True`를 씁니다. python_repl은 `[sys.executable, "-c", script]`를 list로 띄웁니다. 메인 HITL 경로에서는 이 강등을 도구 실행 **전에** 승인하며, 헤드리스 턴은 자동 거부하고 하위 에이전트/백그라운드 호출과 PTC는 즉시 거부합니다(승인 경로 없음).
-- **모든 경로에서 무조건**: `env=scrub_env()`와 `cwd=str(ROOT_DIR)`(cwd 고정). 두 도구 모두 30초 타임아웃(`TERMINAL_TIMEOUT`, `PYTHON_REPL_TIMEOUT`)을 강제하고 만료 시 자식을 죽입니다. PTC는 자체 `ptc_timeout_seconds`를 강제하고 자식의 프로세스 그룹에 SIGKILL합니다.
+- **`python_repl`의 이미지 반환**: 자식 프로세스가 `emit_image(path)`를 노출하고, 경로는 결과 엔벨로프에 실려 도구가 `native_image_content`를 통해 `[text, image_block]`을 반환합니다(`browser_screenshot`과 같은 능력 판정·축소) — 네이티브 비전이 없는 모델은 텍스트와 경로를 그대로 받습니다. 제한된 builtins에는 `open`/`__import__`가 없으므로 파일이 **이미 존재**해야 합니다(다른 도구가 썼거나 코드가 알려진 경로를 지정). 없으면 텍스트만 남고, REPL 스스로 차트를 만들 수는 없습니다(matplotlib import 불가).
+- **모든 경로에서 무조건**: `env=scrub_env()`와 `cwd=str(ROOT_DIR)`(cwd 고정). 두 도구는 같은 포그라운드 제한 시간을 공유합니다(기본 120초: `TERMINAL_TIMEOUT`, `PYTHON_REPL_TIMEOUT`은 terminal의 기본값을 따름). 만료 시 자식을 죽입니다. PTC는 자체 `ptc_timeout_seconds`를 강제하고 자식의 프로세스 그룹에 SIGKILL합니다.
 - **오류 표면화**: `REQUIRED`인데 백엔드가 없으면 terminal은 `RuntimeError`를 `ToolException`으로 감싸고(`handle_tool_error=True`가 그대로 표면화), python_repl은 원시 `RuntimeError`를 그대로 던지며, PTC는 아무것도 spawn하기 전에 `status: "sandbox_unavailable"` 엔벨로프를 반환합니다.
 - **강등 로그**: 이번 호출이 샌드박스를 원했는데 백엔드가 없고 정책이 `off`가 아니면, `terminal` / `python_repl`은 정확히 한 줄의 loguru INFO를 남긴 뒤 샌드박스 없이 실행합니다 — 메인 HITL 경로에서는 샌드박스 우회 카드가 이미 표시·승인되었습니다:
 
@@ -166,6 +167,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 제한 토큰 + Job Object만 사�
 | `tests/agent/tools/pub_base/test_sandbox_bwrap.py` / `test_sandbox_seatbelt.py` | argv / profile 구성(리드 실드 마운트 포함), 프로브 캐싱 (서브프로세스 전부 mock), 선택 실행되는 실제 bwrap 리드 실드 스모크 테스트 |
 | `tests/agent/tools/pub_base/test_sandbox_win.py` | 설정 파싱 / 클램프 / 폴백, launcher 페이로드 충실성(따옴표, `%`, 개행), launcher 소스의 계층 존재 가드, 프로브 캐싱. 또한 Windows에서 stdout/stderr/종료 코드/cwd/환경 변수 전달, 프로세스 상한, 메모리 상한, kill-on-close, AppContainer 쓰기/읽기 봉쇄, 네트워크 스위치, AppContainer 비활성 폴백을 실제 검증 |
 | `tests/agent/tools/pub_base/test_terminal_tool.py` / `test_python_repl_tool.py` | 도구 계층 가드(위험 명령 / 민감 파일 정규식), query-only 스키마, 생성 형태, 제한 빌트인 방벽, 시작 전 내성 거부 |
+| `tests/agent/tools/test_terminal_rg_injection.py` | 프로젝트 수준 rg PATH shim (`SESSIONS_DIR/<sid>/bin/rg`) 및 독립 grep 차단(rg 사용 가능 + 세션 프로젝트 바인딩 시). `rg` / `git grep` 및 fail-open 경로는 계속 허용 |
 | `tests/agent/tools/pub_base/test_safe_exec.py` | AST 가드: 일반 코드 통과, dunder 속성 / 리터럴 `str.format`의 dunder 필드 / `__builtins__` / 구문 오류는 줄 번호와 함께 거부 |
 | `tests/agent/tools/pub_base/test_path_utils.py` | 외부 경로 흐름, 세 개의 구조적 게이트, 심볼릭 링크 루프 처리, 가상 경로 렌더링 |
 | `tests/agent/tools/file_tools/test_path_hardening.py` / `test_virtual_paths.py` / `test_search_containment.py` / `test_search_bounds.py` | `O_NOFOLLOW`를 통한 심볼릭 링크 / TOCTOU 거부, 가상 경로, 검색 결과 컨테인먼트, 스캔 경계 |
@@ -185,6 +187,6 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 제한 토큰 + Job Object만 사�
 - **`python_repl`에는 민감 파일 정규식이 없습니다.** terminal 전용 게이트([격리 §3](sandbox-isolation-ko#3-위험-명령-게이트-terminal-전용))가 그것을 덮지 않습니다. 대신 래퍼 스크립트가 빌트인을 제한하고(`open`/`__import__`/`getattr`/`type`/`dir`/`vars` 없음), `pub_base/safe_exec.py`가 자식 프로세스 시작 전에 dunder 속성 접근을 거부합니다 — 다르고 더 좁은 통제이며, 읽기에 민감한 호스트에서는 여전히 OS 샌드박스가 필요합니다.
 - **PTC는 같은 백엔드의 주의점을 물려받습니다.** `execute_code`는 쓸 수 있는 백엔드가 있으면 L2 백엔드로 자식을 감싸고 내성 탈출도 정적으로 거부하지만(제한 집합에 `getattr`/`type`/`dir`/`vars` 없음, dunder 속성 금지). `SANDBOX_POLICY=auto`에서 쓸 수 있는 백엔드가 없으면 이제 실행을 **거부**합니다(PTC에는 HITL 미들웨어가 없어 강등은 승인제가 아니었습니다)——명시적 `off`일 때만 샌드박스 없이 실행됩니다. PTC는 `allow_network=True`를 넘기므로 bwrap은 loopback RPC 브리지를 도달 가능하게 유지하려고 `--unshare-all` 옆에 `--share-net`을 추가합니다. Windows에서는 같은 플래그가 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`를 억제해(AppContainer가 `internetClient`를 얻음) 변수가 `1`이어도 PTC 자식은 외부 네트워크를 유지합니다(파일/읽기 격리는 불변). `terminal`과 `python_repl`은 사설 네트워크 네임스페이스를 유지합니다. PTC의 일회용 RPC 토큰과 그 `/proc/<pid>/environ` 잔여 위험은 [PTC 페이지](ptc-ko)에 적었습니다.
 - **강등 경로는 메인 경로에서 승인제, 그 외는 도구 계층뿐입니다.** `auto` + 백엔드 없음: 메인 세션의 `terminal` / `python_repl`은 샌드박스 우회 카드를 먼저 띄운 뒤 샌드박스 없이 실행하고, 헤드리스 턴은 자동 거부하며, confirm-all 카드에는 안내가 붙고, YOLO는 설계대로 우회합니다(활성화 시 경고). 자식 체인, 백그라운드 그래프, PTC에는 HITL 미들웨어가 없어 `auto`에서 백엔드가 없으면 spawn 전에 거부합니다(`_deny_unsandboxed_degrade`). 명시적 `off`만 샌드박스 없는 경로를 유지합니다. 번들 `.env`는 `auto`입니다. 하드 보장이 필요하면 `required`를 설정하고, `SANDBOX_STRICT_BOOT=1`이면 시작 자체를 거부합니다.
-- **명령 경로 스크린은 완화층이며 장벽이 아닙니다.** 하드 거부 경로(자격 증명/시스템 파일, YOLO 거부 목록)를 **문자 그대로 지목한** 명령만 거부하고 나머지는 샌드박스에 맡깁니다. `base64 -d | sh`, 조각으로 만든 변수, `cd` + 상대 경로는 구조적으로 회피됩니다. 경계는 OS 샌드박스입니다.
+- **명령 경로 스크린은 완화층이며 장벽이 아닙니다.** 하드 거부 경로(자격 증명/시스템 파일, YOLO 거부 목록)를 **문자 그대로 지목한** 명령, 또는 허용 목록을 통해 sherry 자체 트리를 겨냥하는 명령을 거부하고 리터럴 `cd` 세그먼트 이후의 상대 대상도 해석합니다. `base64 -d | sh`와 변수/런타임 조합 간접화는 구조적으로 회피됩니다. 경계는 OS 샌드박스입니다.
 - **환경 변수 세척은 이름 기반입니다.** 차단 부분 문자열이 하나도 없는 이름(그리고 거부 목록에 없는 이름)으로 저장된 시크릿은 그대로 통과합니다. 값 스캔도 동적 시크릿 탐지도 없으며, 이는 의도된 것입니다.
 - **네트워크 샌드박싱, seccomp, AppArmor 프로파일은 주장하지도 구성하지도 않았습니다.** 격리는 [격리 §2](sandbox-isolation-ko#2-os-네이티브-샌드박스-백엔드-l2)에 보여준 bwrap / Seatbelt 구성과 Windows의 AppContainer + 제한 토큰 + Job Object뿐입니다. `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`는 AppContainer의 `internetClient` 능력을 제거(외부 네트워크 불가)하는 것이며 호스트 단위 방화벽이 아닙니다.

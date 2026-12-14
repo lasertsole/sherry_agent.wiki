@@ -98,6 +98,8 @@ bwrap
 
 匹配**拼接后**的完整串很关键：按元素精确匹配的黑名单会放过 `["echo ok", "rm -rf /"]`，因为每个元素单独看都无害。命中即抛出 `ToolException("Blocked: unsafe command.")`，经 `handle_tool_error=True` 变成错误工具结果。该拦截与 `sandbox` 取值无关，始终执行。`python_repl` 没有对应的正则；它的包装脚本改用受限内建。
 
+**项目级 rg 门禁（仅 terminal）。** 会话显式绑定项目时（`project_dir_source(session_id) == "session"`——`current_project_dir()` 总会回退到仓库根，无法用来判断），`_inject_project_rg()` 把会话专属 shim 目录 `SESSIONS_DIR/<sid>/bin` 加到 `PATH` 头部，把解析到的 ripgrep 二进制暴露成 `rg`。`_check_grep_blocked()` 在 `_check_hitl_danger` 之后执行：独立的 `grep` / `egrep` / `fgrep`（行首或 `|`、`&&`、`||`、`;` 之后）在 `resolve_rg()` 找到二进制时抛出带 `rg` 引导的 `ToolException`。`rg` 与 `git grep` 永不拦截；没有项目绑定、没有 rg 二进制或查询出错时两道检查都 fail-open，grep 仍是回退手段。
+
 **敏感文件门禁（`_SENSITIVE_FILE_PATTERNS`）。** 在 `_run` 与 `_arun` 两条路径中，`_check_sensitive_file_access(cmd_str)` 都在 `_check_dangerous` **之后**、**任何子进程创建之前**执行：六条编译后的模式任意一条命中拼接后的命令串，就抛出 `ToolException("Blocked: sensitive file access. …")`（`_SENSITIVE_FILE_MESSAGE`）——绝不创建子进程——并提示模型改用 `read_file`（其外部路径会走人工审批）：
 
 | 模式 | 拦截对象 |
@@ -171,6 +173,8 @@ bwrap
 - 缺失 / 无法解析的目标与未知异常类都放行给工具，由工具负责自己的错误呈现。
 
 拒绝时 `PathGuard` 记录一条警告，并返回结构化错误 `ToolMessage`（`status="error"`，保留原 `tool_call_id` 与工具名），不执行工具。
+
+**命令字符串筛查。** `terminal(commands=…)` / `python_repl(query=…)` 的字符串同样会按硬拒绝下限与 sherry 自身的读/写允许列表做静态筛查：命令按 `&&` / `||` / `;` / 换行切分，字面 `cd` 目标会按段更新有效项目根目录，相对目标按该根目录解析——未绑定会话默认使用 `resolve_default_project_dir()`（`SHERRY_PROJECT_DIR`）。因此 `cd other_repo && >> app/core.py` 放行，而 `cd <ROOT_DIR> && > app/core.py` 仍被拒绝。base64、shell 变量和运行时拼接路径仍能绕开静态扫描；真正的边界仍是 OS 沙箱。
 
 **第二道防线。** 四个文件工具都保留自己的 `resolve_project_path()` / `resolve_external_path()` 调用，代码中标记为 `# redundant: path_guard middleware handles this — kept as the second line of defense`（`read_file`、`write_file`、`patch_file`、`search_files`）。中间件是外层筛选器，用于兜住可能忘记自检的工具；每工具门禁仍是权威，外部路径依旧走人工审批流程。中间件侧的细节见 [Middlewares README §PathGuard](https://github.com/lasertsole/sherry_agent/blob/dev/agent/middlewares/README.zh.md#pathguard)。
 

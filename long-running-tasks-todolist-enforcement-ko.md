@@ -31,7 +31,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### Workflow (NON-NEGOTIABLE)
 
-1. IMMEDIATELY on receiving request: todowrite to plan atomic steps.
+1. IMMEDIATELY on receiving request: todo to plan atomic steps.
 2. For each checkbox: decompose into atomic sub-tasks for ONE worker.
 3. DELEGATE every sub-task via task tool — route by category.
 4. Before starting each step: Mark in_progress (only ONE at a time)
@@ -42,7 +42,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -52,7 +52,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### E2: 도구 설명 강제 — 형식 + 위임 규칙
 
-`build_todolist_tools()`에서 todowrite 설명을 오버라이드하고 MANDATORY 형식 규칙을 주입: 제목에 WHERE/WHY/HOW/RESULT 인코딩, 원자 입자도, 동시에 하나의 in_progress만, subagent 반환 전 completed 마크 금지. 로컬 action(patch/add/remove)을 우선하고 replace는 전체 재작성 시에만 사용.
+`build_todolist_tools()`에서 todo 설명을 오버라이드하고 MANDATORY 형식 규칙을 주입: 제목에 WHERE/WHY/HOW/RESULT 인코딩, 원자 입자도, 동시에 하나의 in_progress만, subagent 반환 전 completed 마크 금지. 로컬 action(patch/add/remove)을 우선하고 replace는 전체 재작성 시에만 사용.
 
 ### E3: 계속 강제기 — 사후 클로저 코어 ★★
 
@@ -64,7 +64,7 @@ turn 종료 후 미완료 todo가 있으면 시스템이 자동으로 계속 메
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -86,10 +86,12 @@ turn ends (no tool_call, agent loop exits)
                 TODOLIST_INFRA["continuation_self_idle_wait_s"] (30 s) for it to
                 finish, then fire
               → busy(hitl_pending/auto_turn_inflight)? → refused, dropped
+                (a continuation fired from inside an auto-turn instead chains
+                 behind that in-flight task via _AUTO_TURN_CTX)
       → user message inside that wait → still busy at the cap → drop → reset()
 ```
 
-**계속 예산**: `mark_injected` — 모든 지시가 trigger에 수락된 뒤 반드시 지나는 유일한 지점 — 은 그 turn도 세므로, 이 카운터는 실제로 전달된 연속 계속 turn 수 그 자체입니다 (trigger가 거부한 지시는 세지 않고 다음 turn 종료 때 재시도합니다. 복구 지시도 함께 셉니다). 15에 도달하면 강제기는 마지막 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 지시를 보내고 세션을 래치한 뒤, 이 강제기가 스스로 주입하지 않은 turn — 실제 사용자 메시지, 또는 subagent 완료 알림 (새 이벤트이지 계속이 아님) — 이 카운터와 래치를 리셋할 때까지 침묵합니다. 이 상한은 정체 감지가 볼 수 없는 형태(모델이 매번 계획을 조금씩 수정해 — 상태 하나를 바꾸고 step 하나를 추가해 — 스냅샷을 계속 움직여 streak이 발화하지 않는 경우)를 커버합니다.
+**계속 예산**: `mark_injected` — 모든 지시가 trigger에 수락된 뒤 반드시 지나는 유일한 지점 — 은 그 turn도 세므로, 이 카운터는 실제로 전달된 연속 계속 turn 수 그 자체입니다 (trigger가 거부한 지시는 세지 않고 다음 turn 종료 때 재시도합니다. 복구 지시도 함께 셉니다). 15에 도달하면 강제기는 마지막 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 지시를 보내고 세션을 래치한 뒤, 이 강제기가 스스로 주입하지 않은 turn — 실제 사용자 메시지, 또는 subagent 완료 알림 (새 이벤트이지 계속이 아님) — 이 카운터와 래치를 리셋할 때까지 침묵합니다. 이 상한은 정체 감지가 볼 수 없는 형태(모델이 매번 계획을 조금씩 수정해 — 상태 하나를 바꾸고 step 하나를 추가해 — 스냅샷을 계속 움직여 streak이 발화하지 않는 경우)를 커버합니다. 실행 중인 auto-turn 안에서 발화한 계속은 `already_pending`을 반환하는 대신 `_AUTO_TURN_CTX`로 그 진행 중 태스크 뒤에 체인되어, 마무리 지시가 유실되지 않습니다.
 
 **최종 검증 리마인더**: 계획이 완료되었을 때(미완료 todo도, 열린 flow도 없음) 게이트는 계획을 완료로 처리하기 전에 한 번의 자동 turn으로 자체 점검 프롬프트를 보낸다. diff를 다시 읽고 테스트/타입 검사/lint를 실제로 실행하며, 사용자 대상 변경은 실행해 확인한다. 이것은 **게이트가 아니라 프롬프트**이며, 증거를 검사하거나 차단하지 않는다. 스로틀은 완료된 계획의 fingerprint를 키로 사용하므로, 계획을 확장하면 새 리마인더가 발송된다. 전달이 거부되면 재시도한다. TaskFlow 세션은 건너뛴다(flow의 finish 게이트가 검증을 담당한다). 자동 turn 채널이 **없는** 경우(headless 실행, eval 하네스)는 거부가 아니다 — 거기서는 리마인더가 결코 전달될 수 없으므로, 게이트는 완료된 계획을 전달 불가능한 프롬프트 뒤에 방치하지 않고 스킬 추출로 진행한다.
 
@@ -111,11 +113,11 @@ for todo in validated:
     # 소스 1: TaskFlow step 상태
     flow_id, step_id = todo.get("flow_id"), todo.get("step_id")
     if flow_id and step_id:
-        step_status = _read_taskflow_step_status(flow_id, step_id)
+        step_status = _read_taskflow_status(flow_id, step_id)
         if step_status is not None and step_status != "done":
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} is '{step_status}'. "
-                "Call taskflow_step(action='wait_all') then taskflow_step(action='resume') to inject the result first."
+                "Call taskflow(action='wait_all') then taskflow(action='resume') to inject the result first."
             )
     # 소스 2: subagent liveness
     if todo.get("subagent_id") and _is_subagent_running(todo["subagent_id"]):
@@ -124,11 +126,18 @@ for todo in validated:
         )
 ```
 
-**verify todo 계약 + 인텐트 드리프트 게이트**(시스템 소유 `[VERIFY]` todo, MAIN 에이전트 전용). 비어 있지 않은 모든 계획에는 꼬리에 verify todo가 하나만 붙습니다. 완료는 연결된 reviewer가 종료되었고 모든 work todo가 종료 상태여야 통과합니다. OK가 아닌 결말로 끝난 실행(`budget_exhausted` / `timeout` / `killed` / `error`)은 finished가 아니라 **failed**로 표시됩니다 — 보고서는 부분적이며, 계속 프롬프트가 그렇게 밝히고, 그런 실행 위에서 verify를 완료해도 스킬 추출이 열리지 않습니다(outcome이나 run이 없으면 fail-open). reviewer의 구조화된 보고서(`{"verified": bool, "results": [...]}`)는 실패한 todo를 근거와 수정 제안과 함께 다시 엽니다. brief에 승인된 계획의 **인텐트 앵커**가 있으면 reviewer는 추가로 `intent_match` / `intent_deviations`를 보고합니다 — 원래 스키마에 추가된 것이므로 기존 reviewer도 호환됩니다.
+**verify todo 계약 + 인텐트 드리프트 게이트**(시스템 소유 `[VERIFY]` todo, MAIN 에이전트 전용). 비어 있지 않은 모든 계획에는 꼬리에 verify todo가 하나만 붙습니다. 완료는 모든 work todo 종료, Phase 1 시스템 사실 대조(handoff↔evidence ledger) 통과, 계획 비표류가 조건입니다. 검증은 호출자가 직접 수행하며(reviewer 서브에이전트 없음) `intent_match` / `intent_deviations`를 보고하고 이탈 todo를 근거와 수정 제안과 함께 다시 엽니다. OK가 아닌 결말로 끝난 실행(`budget_exhausted` / `timeout` / `killed` / `error`)은 finished가 아니라 **failed**로 표시됩니다 — 보고서는 부분적이며, 계속 프롬프트가 그렇게 밝히고, 그런 실행 위에서 verify를 완료해도 스킬 추출이 열리지 않습니다(outcome이나 run이 없으면 fail-open).
+
+이 게이트에서 `dirty_paths(...)`가 변경 경로를 보고하면 `_assert_transition_allowed`는
+Gate C의 읽기 전용 도구 면으로 유계 `fork_agent(mode="light")`를 추가 실행하며,
+예산은 `TODOLIST_INFRA["verify_fork_max_turns"] = 30`회입니다. fork 오류나 불명확한
+verdict는 fail-open이고, 명시적 `VERIFY_FAIL`는 `failed_todos`에 지정된 todo만
+다시 열며 verify는 pending으로 유지됩니다. 변경이 없으면 호출자의 프롬프트 수준
+-self 검증은 그대로입니다.
 
 `_assert_transition_allowed`의 머신 게이트는 verify todo 완료 **전에** `plan_drifted()`를 실행합니다. 계획 파일이 앵커 기록 시점의 리비전으로 해싱되지 않으면 완료를 거부하고 replan을 요구합니다. 앵커 자체는 매 턴 todo 리마인더에 실리고(시스템 프롬프트에는 없음), todo 목록이 사라지면 `_push_todo_update`가 삭제하므로 오래된 의도가 다음 작업으로 새지 않습니다. [플랜 모드 §인텐트 앵커](plan-mode-ko#인텐트-앵커--승인된-계획의-파일이-아닌-의도를-보관)를 참조하세요.
 
-### E5: Sisyphus 완료 계약 ★★
+### E5: 완료 검증 계약 ★★
 
 3단계 완료 검증으로 "가짜 완료"에 대한 최종 방어선:
 
@@ -143,7 +152,7 @@ Worker 반환 → DoneClaim → AdversarialVerify (5 gates) → FullyDone / NOT 
   Gate 5: Cleanup (임시 리소스 정리)
 ```
 
-**구현**: `verifier.py`(~80줄) + `subagent_completion_drain/core.py` 확장(~15줄, subagent 완료 후 Sisyphus 검증 리마인더 추가).
+**구현**: `verifier.py`는 없습니다. 이는 프롬프트상의 교리이며, 런타임 게이트는 `SubagentCompletionDrainMiddleware`(`subagent_completion_drain/core.py` 확장, subagent 완료 후 검증 리마인더 추가)입니다.
 
 ### E6: 위임 라우팅 ★
 
@@ -154,15 +163,15 @@ LLM creates todo (with category + delegation fields)
   → #a fan-out reminder (first time per session)
   → #b category tells LLM which subagent type to spawn
   → #c AGENTS.md guides how to delegate
-  → Dependent steps: taskflow_step(action="run_task", depends_on=[...]) → blocked or dispatched
-  → Ready steps: taskflow_step(action="dispatch", flow_id, step_ids) → get child_session_key
+  → Dependent steps: taskflow(action="run_task", depends_on=[...]) → blocked or dispatched
+  → Ready steps: taskflow(action="dispatch", flow_id, step_ids) → get child_session_key
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
-**Category 라우팅 테이블**:
+**Category 라우팅 테이블**(은퇴한 `ulw-execute` 스킬이 가르치던 것; 같은 라우팅은 이제 `todo`의 `_FANOUT_REMINDER`와 `delegation` 필드 설명이 담당합니다):
 
 | Category     | 라우팅 대상                      | 설명                              |
 | ------------ | -------------------------------- | --------------------------------- |

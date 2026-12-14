@@ -99,7 +99,7 @@ abandon the handle with a warning, because a child wedged in uninterruptible I/O
 
 ## 🌳 Layer 1: Tree-sitter Symbol Index
 
-Four modules implement the index: `agent/tools/code_intel/extract.py` (pure bytes → symbols and call sites), `agent/tools/code_intel/indexer.py` (SQLite persistence and incremental walking), `agent/tools/code_intel/query.py` (matching and call-graph queries), and `agent/tools/code_intel/tools.py` (the LangChain wrappers).
+Four modules implement the index: `agent/tools/code_intel/extract.py` (pure bytes → symbols and call sites), `agent/tools/code_intel/indexer.py` (SQLite persistence and incremental walking), `agent/tools/code_intel/query/` (matching and call-graph queries), and `agent/tools/code_intel/tools.py` (the LangChain wrappers).
 
 | Grammar | Language keys | Extensions | Symbol nodes |
 |---------|---------------|------------|--------------|
@@ -247,7 +247,6 @@ Search self-heals the index, embeds the query, ranks every stored chunk by pure-
 | `librarian` | yes | yes | yes |
 | `general` | yes | yes | yes |
 | `executor` | yes | yes | yes |
-| `reviewer` | no | no | yes |
 
 The four eligible roles share the same injected tools; the difference is prompt-only. `CODE_INTEL_WRITE_ROLES` (`executor`, `general`) may pass `dry_run=false` / `write=true` to apply a rename or formatting edit; `researcher` / `librarian` are told never to. Lightweight lookups should be done directly by a write role; a heavy multi-step investigation still belongs in a spawned `researcher`. The single-hop spawn allow-list is untouched because code-intel tools are local analysis and never spawn a child.
 
@@ -303,7 +302,7 @@ Any machine that lacks these capabilities degrades instead of failing: an unreso
 - **ast-grep's first use downloads the binary.** The provision path is bounded by a 60 s timeout and refuses to install on a checksum mismatch; on an offline or asset-less platform the tool returns install hints instead.
 - **LSP servers are heavy.** The manager caps them at 2 concurrent, reaps after 300 s idle, and evicts the least-recently-used server; the first request for a language pays the server start, and `lsp_diagnostics` may return `timed_out` when a server publishes nothing within its window.
 - **This host's LSP coverage is partial.** Only `python` and `typescript` are discoverable; `rust` resolves but cannot start without its toolchain component; the other seven languages need an install. Auto-install is off by default, so a missing server never triggers a package-manager run.
-- **The keyword layer is budgeted, and its cost tracks the tree.** `search_files` stops at 5 s or 10 000 matches and says so; the limits are per call, so the scan budget is a property of the repository (a large `logs/` directory counts) rather than of the query. The librarian's tool face is `read_file` / `search_files` / `terminal` / `web_search` plus the code-intel suite — external-repo keyword retrieval can use either the structured tool or `terminal` (rg/grep).
+- **The keyword layer is budgeted, and its cost tracks the tree.** `search_files` stops at 5 s or 10 000 matches and says so; the limits are per call, so the scan budget is a property of the repository (a large `logs/` directory counts) rather than of the query. The librarian's tool face is `read_file` / `search_files` / `terminal` / `web` plus the code-intel suite — external-repo keyword retrieval can use either the structured tool or `terminal` (rg/grep).
 - **Writes are two-step by design.** `ast_grep_rewrite`, `lsp_rename`, and `lsp_format` only write when explicitly asked to; their previews are the safe default, and applied edits are still containment-checked.
 
 ## 🗺️ Test Map

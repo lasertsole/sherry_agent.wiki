@@ -23,7 +23,7 @@ Layer 1 is managed by `MemoryStore` (`agent/tools/memory.py::load_from_store`): 
 
 The `memory` tool is tagged `scope="main_only"`, so subagents never see it.
 
-**Graph-state checkpoint store.** Sessions also persist their LangGraph state to `src/checkpoints/sqlite.db`, separate from the two layers above. The global keep-latest prune runs ONCE at boot (`server/service/checkpoint_maintenance.py`), not on every `built_agent()` call (that put a competing writer on the shared DB every turn); per-thread prunes still run on child release and session purge. With `auto_vacuum=0` a DELETE only frees pages, so the maintenance pass reads `PRAGMA freelist_count × page_size` and runs `VACUUM` only when the freed space exceeds `_VACUUM_THRESHOLD_BYTES` (10 MB, `agent/checkpointer/thread_safe_checkpointer.py`) — fail-open: a VACUUM error is logged and the prune result stands.
+**Graph-state checkpoint store.** Sessions also persist their LangGraph state to `src/checkpoints/sqlite.db`, separate from the two layers above. The global keep-latest prune runs ONCE at boot (`server/service/session/checkpoint.py`), not on every `built_agent()` call (that put a competing writer on the shared DB every turn); per-thread prunes still run on child release and session purge. With `auto_vacuum=0` a DELETE only frees pages, so the maintenance pass reads `PRAGMA freelist_count × page_size` and runs `VACUUM` only when the freed space exceeds `_VACUUM_THRESHOLD_BYTES` (10 MB, `agent/checkpointer/thread_safe_checkpointer.py`) — fail-open: a VACUUM error is logged and the prune result stands.
 
 ## 🔎 Semantic Recall & Consolidation
 
@@ -56,32 +56,26 @@ def _backflow_shared_memory() -> None:
 
 Parent and children share **one process-wide `MemoryStore`** over the SQLite store, so a child's writes are already durable. What can drift is the parent's in-memory view — the live rows plus the **frozen snapshot** the system prompt was built from. Reloading is load-bearing and sufficient: SQLite is the source of truth, so there is no save-back and a reload cannot clobber a concurrent writer (the old load → persist reconcile could).
 
-Like the drain, the backflow is **fail-open** — a memory-I/O failure is logged and swallowed, and the completion carrier still reaches the parent turn. The drain keeps the parent honest about completions: when the session has no passing evidence, it appends a mandatory-verification gate message after the carriers, so the parent treats a completion as a `DoneClaim`, not a verified result (verify via `todoread`, check acceptance criteria, and probe for stale state before marking a todo complete).
+Like the drain, the backflow is **fail-open** — a memory-I/O failure is logged and swallowed, and the completion carrier still reaches the parent turn. The drain keeps the parent honest about completions: when the session has no passing evidence, it appends a mandatory-verification gate message after the carriers, so the parent treats a completion as a `DoneClaim`, not a verified result (verify via `todo`, check acceptance criteria, and probe for stale state before marking a todo complete).
 
 ## ✂️ Tool Output Summarization
 
 Older oversized `ToolMessage` content is normally cleared to a marker during non-LLM pruning. `pub/func/message/tool_output_prune.py` replaces the bare `_PRUNE_MARKER = "[Old tool result content cleared]"` (`tool_output_prune.py:22`) with a **one-line, tool-specific summary** so the model retains a hint of what was in the result:
 
 ```python
-# _TOOL_SUMMARY_TEMPLATES (tool_output_prune.py:43-65)
-"read"/"read_file"   -> "[read] read file, {len} chars, {lines} lines"
-"write"/"write_file" -> "[write] wrote file, {len} chars"
-"edit"/"edit_file"   -> "[edit] edited file, {len} chars"
-"grep"               -> "[grep] search done, {lines} matches"
-"glob"               -> "[glob] matched {n} files"
-"bash"/"shell"       -> "[bash] exit_code={code}, output {len} chars"
-"taskflow_flow"      -> "[taskflow_flow] {len} chars"
-"taskflow_step"      -> "[taskflow_step] {len} chars"
-"taskflow_inspect"   -> "[taskflow_inspect] {len} chars"
-"memory"             -> "[memory] {first 80 chars}..."
-default              -> "[tool] output {len} chars, first 100: ..."
+# _summarize_tool_result(tool, tool_name, result_text)  (tool_output_prune.py)
+prefix = tool.metadata.get("prune_summary") or tool_name
+terminal     -> "[terminal] exit_code={code}, output {len} chars"
+read_file    -> "[file content] output {len} chars, {lines} lines"
+python_repl  -> "[repl output] output {len} chars, {lines} lines"
+others       -> "[{prefix}] {len} chars"
 ```
 
-`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None)` (`tool_output_prune.py:104`) walks messages newest→oldest, stops at the first summary message, protects the newest `prune_protect_tokens` (40 000), skips protected tools (`{"memory", "skill_view", "skill_list"}`), and only commits when the freed tokens reach `prune_min_reduction_tokens` (5 000). Replaced messages are `model_copy` clones carrying `additional_kwargs["status"] = "compacted"` and `["original_length"]`. Summaries are capped at 200 chars; any template exception falls back to the marker. It is called from `Summarization._run_non_llm_strategies` (`summarization/compression.py:314`).
+`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None, tools_by_name=None)` (`tool_output_prune.py`) walks messages newest→oldest, stops at the first summary message, protects the newest `prune_protect_tokens` (40 000), skips protected tools (`{"memory", "skill_view", "skill_list"}`), and only commits when the freed tokens reach `prune_min_reduction_tokens` (5 000). Replaced messages are `model_copy` clones carrying `additional_kwargs["status"] = "compacted"` and `["original_length"]`. Summaries are capped at 200 chars; every tool supplies its own `prune_summary`, and a summarization failure falls back to the marker. It is called from `Summarization._run_non_llm_strategies` (`summarization/compression.py:314`).
 
 ## 🔄 Session Continuity
 
-When a session is cleared, `context_engine/session_continuity.py` persists an end-state so the next session can offer continuity. `server/service/session_cleanup_service.py::purge_session` calls `auto_save_on_session_end(session_id)` as **step 0**, before any deletion (`server/service/session_cleanup_service.py` step 0). That function:
+When a session is cleared, `context_engine/session_continuity.py` persists an end-state so the next session can offer continuity. `server/service/session/cleanup.py::purge_session` calls `auto_save_on_session_end(session_id)` as **step 0**, before any deletion (`server/service/session/cleanup.py` step 0). That function:
 
 1. Resolves `channel_id`/`chat_id` through `runtime.session.relation_register` (`_get_channel_chat_for_session`, `session_continuity.py:167`).
 2. Reads the last 3 turns and clips the last AI reply to `_MAX_SUMMARY_CHARS = 500` (`session_continuity.py:28`).

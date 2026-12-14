@@ -39,7 +39,7 @@ terminal / python_repl 跑了一条命令
 
 **跨 session 传播。** 文件写入先标记 writer 自己的 session。当 `EVIDENCE_CROSS_SESSION_STALENESS["enabled"]` 为 true 时，`EvidenceLedger.mark_stale_for_path_all_sessions()` 扫描其他 session 中 `modified_files` 覆盖被编辑路径（精确值或目录前缀）或 command 以路径 token 点名该路径（`shlex` 词；旧行也参与）的 evidence 行，并在每个受影响 session 下追加一行 `scope="cross_session"` 的 stale 事件。裸子串不算匹配，因此 `a.py` 不会误标 `bla.py`。`source_session` 记录写入方；`max_sessions_scan` 限制扫描数量，`exclude_self` 跳过已单独标记的 writer。下方的读取侧推导无需改动——广播行就落在受影响 session 自己的序列里。
 
-**Finish 时重验。** `taskflow_flow(action="finish")` 的 Gate C 会先调用 `regression_gate.reverify_flow_evidence()`：把 flow 各 session 里每条 passed 命令去重后重跑一次（allowlist 可执行文件、不走 shell、受 `max_reverify_commands` 与单命令超时约束），工作目录是 flow 的项目根。通过时对曾被 stale/broken 的命令追加 `unmark`；失败时追加 `broken`。这是唯一能捕获跨文件 import 破坏的路径——即使没有任何 stale 行点名被改的源文件，它也会重跑 A 的测试命令。step 可以声明 `file_deps`；当其他 step 的写入命中其中之一时，`prioritized_sessions()` 会把该 step 的命令排到 `max_reverify_commands` 上限之前（`file_deps_mode="prioritize"`，默认）。可选的 `file_deps_mode="filter"` 只重放声明命中的 session——更便宜，但可能漏掉未声明 step 的破坏。
+**Finish 时重验。** `taskflow(action="finish")` 的 evidence_reconciliation 会先调用 `regression_gate.reverify_flow_evidence()`：把 flow 各 session 里每条 passed 命令去重后重跑一次（allowlist 可执行文件、不走 shell、受 `max_reverify_commands` 与单命令超时约束），工作目录是 flow 的项目根。通过时对曾被 stale/broken 的命令追加 `unmark`；失败时追加 `broken`。这是唯一能捕获跨文件 import 破坏的路径——即使没有任何 stale 行点名被改的源文件，它也会重跑 A 的测试命令。step 可以声明 `file_deps`；当其他 step 的写入命中其中之一时，`prioritized_sessions()` 会把该 step 的命令排到 `max_reverify_commands` 上限之前（`file_deps_mode="prioritize"`，默认）。可选的 `file_deps_mode="filter"` 只重放声明命中的 session——更便宜，但可能漏掉未声明 step 的破坏。
 
 **验证器白名单可配置。** 只有首进程是已识别测试/lint/构建/类型检查工具的命令才会被回放，而这个集合 = 代码默认值 + `sherry.jsonc` 的 `regression_gate_allowed_executables`（与 `yolo_deny_paths` 相同的 list-setting 模式：默认值归消费方所有，用户条目按调用合并，所以改完下一次回放即生效，无需重启）。使用 gradle / maven / dotnet / rspec / swift 的用户只需追加**可执行文件名**，不必改代码。shell 元字符拒绝、命令上限与单命令超时均不变，且只有这条回放门读该列表——子代理能**记录**哪些命令是另一个面。系统配置 → 应用配置面板通过 `GET|PUT /sherry-config/list/regression_gate_allowed_executables` 编辑它；该端点只接受已注册的 list key 并校验每个条目（小写、无 shell 元字符、有上限），内置默认值无法从这里删除。
 
@@ -208,9 +208,9 @@ def derive_evidence_state(records, index):
 
 ## 消费者 — 三个门控层级
 
-### 层级 1：per-step（TaskFlow step judge）
+### 层级 1：per-step（CompletionJudge——不读取本账本）
 
-`taskflow_step(action="resume")` 派发带验收标准的 step 时，调 `judge_step_result()` 并传入 `evidence_summary=collect_evidence_summary(session_key=step.child_session_key)`。step judge 的 prompt 包含 `## Verification Evidence` 段，里面有摘要（或 `"(none recorded)"`）。judge 用它决定 PASS / RETRY / BLOCK。
+已删除的 step judge 不再读取证据账本。CompletionJudge 现在是统一完成门：它通过 `evidence_collector.py::verify_step_evidence` 做确定性的 handoff 事实核实（声明文件、数据来源声明、`failed_branches` 的工具参数证据、`expected_evidence_chain` 覆盖、`allowed_paths` 边界，含 terminal 写入 `project_root` 外部的提示），而不是消费本账本；遇到硬矛盾直接返回 `FAILED` + 反馈，不调用 LLM。对带判据的步骤，`taskflow(action="resume")` 读取 `run.completion.judge_verdict` / `judge_feedback`（`done` 通过，`failed` 按 `COMPLETION_JUDGE["max_retries"]` 重试，缺失 / `continue` / `drifted` 按 `on_judge_error` 处理）。本账本仍是下文 Gate C 的 `evidence_reconciliation` 的确定性输入——见层级 3。
 
 ### 层级 2：per-subagent（completion judge + drain gate）
 
@@ -218,24 +218,26 @@ def derive_evidence_state(records, index):
 - **Completion judge prompt：** 未跳过时，`judge_completion()` 在 prompt 里收到 evidence 摘要。
 - **Drain gate：** `SubagentCompletionDrainMiddleware`（父 agent 侧 `before_model`）在排空子代理完成消息时检查 evidence。无 evidence 或有 `FAIL` → 注入 `[GATE] Completion blocked: verification evidence missing or failing` 阻塞消息。
 
-### 层级 3：per-flow（taskflow_flow(action="finish") Gate C）
+### 层级 3：per-flow（taskflow(action="finish") evidence_reconciliation）
 
-TaskFlow 关流为 DONE 前，Gate C 只按 `flow_id` 读取该 flow 的行。step 子会话在 spawn 时盖章，finish 调用期间给 creator 盖章（结束后恢复），stale / broken / unmark 事件按目标 session 的活跃 flow 自动盖章。这条路径没有会话 key 兜底；未盖章行不属于该 flow。没有盖章行的 flow 没有证据，放行：
+TaskFlow 关流为 DONE 前，evidence_reconciliation 只按 `flow_id` 读取该 flow 的行。step 子会话在 spawn 时盖章，finish 调用期间给 creator 盖章（结束后恢复），stale / broken / unmark 事件按目标 session 的活跃 flow 自动盖章。这条路径没有会话 key 兜底；未盖章行不属于该 flow。没有盖章行的 flow 没有证据，放行：
 
 | 条件 | 结果 |
 |------|------|
 | 摘要包含 `"FAIL"` | 拒绝："failing verification evidence" |
 | 摘要包含 `"[broken]"` | 拒绝："confirmed regression (a re-verified command now fails)" |
 | 摘要包含 `"[stale]"` | 拒绝："stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| 否则（或无 evidence / collector 出错） | 通过 |
+| 无 evidence（账本为空且可读） | 通过 |
+| collector / 账本不可读 | 拒绝："验证证据账本不可用"——记录为 `evidence_unavailable` |
+| 其他 | 通过 |
 
-门控顺序：A（DAG 完整性）→ B（无未决 step）→ C（evidence）→ E（目标 judge）。
+门控顺序：A（DAG 完整性）→ B（无未决 step）→ C（evidence）→ E（只读轻 fork 目标判别）。
 
 ---
 
 ## 设计原则
 
-1. **处处 fail-open。** 每个记录器吞掉自己的异常。每个门控在 collector 出错时返回"通过/未违反"。坏掉的账本永远不会阻塞完成或困住子代理。
+1. **探针边界 fail-open。** 每个记录器吞掉自己的异常；回归重放与 Phase 2 fork 出错时返回"通过/未违反"。Phase 1 证据**读取**是刻意保留的例外：collector 不可读时会以 `evidence_unavailable` 拒绝完成。
 2. **不可变事件行 + 读取时推导。** 已记录的行从不 UPDATE。过期在读取时从行的顺序计算。保留期可能删除旧行（age/会话/全局上限），但从不改写历史；reader 始终从幸存的行序列计算新鲜度。
 3. **路径引用，不是内容。** 账本记录命令字符串和输出摘要（500 字符），不记录文件内容。它记录*验证了什么*和*是否通过*，不是*文件里有什么*。
 4. **自动记录始终开启，两个派生层可开关。** 每条匹配分类法的 terminal/python_repl 调用都写一行，每次文件编辑都标记写入方自己的 session，没有 on/off 开关。跨 session 广播（`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`）与 finish 时重验（`EVIDENCE_REGRESSION_GATE["enabled"]`）是受门控的层，默认都开启；关闭它们即恢复原行为，且不改变账本 schema。

@@ -8,7 +8,7 @@
 
 3つのツールがモデルにあなたのマシン上でのコード実行を許しています: `terminal`(シェルコマンド)、`python_repl`(子プロセス内の Python)、そして PTC の `execute_code`(RPC ブリッジ経由で実ツールを呼べる、子プロセス内のより長い Python スクリプト)です。幻覚やプロンプトインジェクションによる1つのコマンドが、環境変数から API キーを読み取ったり、プロジェクト外に書き込んだり、他のプロセスに触れたりできてしまいます。サンドボックス層はこの3つすべてを制限します。
 
-事実の基準(source of truth): `agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`agent/tools/pub_base/sandbox_bwrap.py`、`agent/tools/pub_base/sandbox_seatbelt.py`、`agent/tools/pub_base/sandbox_win.py`、`agent/tools/pub_base/shell_resolver.py`、`agent/tools/pub_base/path_utils.py`、`agent/tools/file_tools/`、`agent/tools/terminal/core.py`、`agent/tools/python_repl.py`、`agent/tools/ptc/runner.py`、`agent/middlewares/humanInTheLoop/`、`agent/middlewares/path_guard/`。
+事実の基準(source of truth): `agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`agent/tools/pub_base/sandbox_bwrap.py`、`agent/tools/pub_base/sandbox_seatbelt.py`、`agent/tools/pub_base/sandbox_win.py`、`agent/tools/pub_base/shell_resolver.py`、`agent/tools/pub_base/path_utils.py`、`agent/tools/file_tools/`、`agent/tools/terminal/`（core.py ファサード + `_internal/`）、`agent/tools/python_repl.py`、`agent/tools/ptc/runner.py`、`agent/middlewares/humanInTheLoop/`、`agent/middlewares/path_guard/`。
 
 ## 目次
 
@@ -30,7 +30,7 @@
 | **ファイルシステムへの書き込み** | 子がエージェントユーザーの書けるどこへでも記録 | L2 OS サンドボックス：Windows は AppContainer、Linux / macOS は bwrap / Seatbelt |
 | **ファイルシステムからの読み取り** | 子が `~/.ssh`、`.env`、各種クレデンシャルストアを読める | L2 リードシールド(機密パスのマスク、Linux / macOS。Windows は AppContainer のパッケージ ID で分離) + terminal の機密ファイル正規表現 |
 | **ファイルツールのパス引数** | ツール呼び出しが `read_file` にトラバーサルやハード拒否パスを要求 | §5 外部パスゲート + §6 3つの構造ゲート + §7 `PathGuard`(外部パスは依然 HITL 経由) |
-| **シェルコマンドの引数** | `terminal(commands=…)` / `python_repl(query=…)` が資格情報ファイルを名指しする — これらはパス引数ではないため、パスゲートには見えない | §7 `PathGuard` のコマンドスクリーン(ハード拒否リストのみ。その他の外部パスは OS サンドボックスの担当) |
+| **シェルコマンドの引数** | `terminal(commands=…)` / `python_repl(query=…)` が資格情報ファイルを名指しする — これらはパス引数ではないため、パスゲートには見えない | §7 `PathGuard` のコマンドスクリーン(ハード拒否フロア + sherry 自身の許可リスト、リテラル `cd` を追跡。その他の外部パスは OS サンドボックスの担当) |
 | **プロセス / セッションスコープ** | 子が名前空間を共有し、親より長く生き残り得る | L2 `--unshare-all`、`--die-with-parent`; Windows は Job Object(`ActiveProcessLimit`、`JobMemoryLimit`、`KILL_ON_JOB_CLOSE`) |
 | **意図的なバイパス** | サーバー側の呼び出し元が `sandbox=False` を要求 | 人間の承認ゲート (HITL) —— `full_access` のセッションではスキップ。LLM スキーマはこのフラグを公開しない |
 | **クラス内省による脱出** | `().__class__.__base__.__subclasses__()` が `open`/`__import__` なしで `os`/`subprocess` に到達 | AST ガード(`pub_base/safe_exec.py`)が子プロセス起動前に dunder 属性アクセスを拒否——**リテラルの `str.format`/`format_map` フィールド**経由の dunder(`"{0.__class__}".format(x)`)も含む。非リテラルのテンプレートは文字列しか返さないため許可 |
@@ -38,9 +38,9 @@
 
 2つの層と1つのゲート — それに加えてファイルツール独自のパス防御スタック:
 
-- **L1. 環境変数洗浄**(`scrub_env`): 無条件、すべての生成時点で実行。人間が `sandbox=False` を承認した場合でも例外なし。機密名の変数を除去するだけでなく、**起動フック変数**(`PYTHONPATH`、`BASH_ENV`、`ENV` など)を自身の許可リストより高い優先度でブロックし、親環境を設定した者に選ばれたスクリプトの読み込みやモジュールの import を子プロセスに許しません。ローダー変数(`LD_PRELOAD`、`LD_LIBRARY_PATH` など)は `SHERRY_STRICT_ENV_HIJACK=1` のときだけブロックします——コンテナランタイムが実際に設定し、除去するとすべての子プロセスが起動しなくなるためです。
+- **L1. 環境変数洗浄**(`scrub_env`): 無条件、すべての生成時点で実行。人間が `sandbox=False` を承認した場合でも例外なし。機密名の変数を除去するだけでなく、**起動フック変数**(`PYTHONPATH`、`BASH_ENV`、`ENV`、`NODE_OPTIONS` など)を自身の許可リストより高い優先度でブロックし、親環境を設定した者に選ばれたスクリプトの読み込みやモジュールの import を子プロセスに許しません。ローダー変数(`LD_PRELOAD`、`LD_LIBRARY_PATH` など)は `SHERRY_STRICT_ENV_HIJACK=1` のときだけブロックします——コンテナランタイムが実際に設定し、除去するとすべての子プロセスが起動しなくなるためです。
 - **L2. OS ネイティブサンドボックス**: Linux は bubblewrap、macOS は Seatbelt、Windows は **AppContainer**(ユーザーごとのパッケージ SID が許可された書き込みルートだけに到達できる) + **制限トークン**(全特権を除去) + **Job Object**(プロセス/メモリ上限、kill-on-close)——書き込み封じ込め、読み取り分離、任意のネットワーク遮断([§2](sandbox-isolation-ja#2-os-ネイティブサンドボックスバックエンド-l2)参照)。
-- **人間の承認ゲート**: サーバー側の `sandbox=False` によるバイパスはメインセッションでのみ可能で、HITL インタラプトを通ります。モデルは要求できません: `terminal` と `python_repl` の呼び出しスキーマに `sandbox` フィールドはなく(2026-11-09 監査 H2)、ポリシーはサーバーが保持します。
+- **人間の承認ゲート**: サーバー側の `sandbox=False` によるバイパスはメインセッションでのみ可能で、HITL インタラプトを通ります。モデルは要求できません: `terminal` と `python_repl` の呼び出しスキーマに `sandbox` フィールドはなく(2026-11-09 監査 H2)、ポリシーはサーバーが保持します。 ユーザーがセッションを**完全アクセス**に切り替えた場合、そこから派生した子エージェントはその選択を継承します(spawn 時に `sandbox_operator` を付与)。OS バックエンドのないホストでも子エージェントが AUTO 降格を利用できます——そのセッションの承認ゲートはユーザー自身が外しているためです。
 - **PTC (`execute_code`)**: executor 専用で `sandbox` フラグを持たないため、常にサンドボックスを要求します — 子 argv は同じ L2 バックエンドで包まれます。`SANDBOX_POLICY=required` と `auto` はバックエンドがない場合に実行を拒否します——PTC には HITL 経路がないため降格しません（明示的な `off` のときだけサンドボックスなしで実行。 [分離 §2](sandbox-isolation-ja#2-os-ネイティブサンドボックスバックエンド-l2)参照）。
 - **ファイルツールのパスゲート**([分離 §5–§7](sandbox-isolation-ja#5-外部ファイルパスゲートファイルツール)): `resolve_project_path()` の3つの構造ゲートと `O_NOFOLLOW` I/O、仮想パス描画、検索コンテインメント、6段階の外部パス承認フロー、そして `PathGuard` ミドルウェアのスクリーニング。
 
@@ -80,7 +80,8 @@
 - **サンドボックス経路**: `backend.sandbox_shell(cmd_str)` が shell を提供し、`backend.wrap(shell_argv, env, roots)` が包みます。POSIX は `/bin/sh -c`、Windows は AppContainer 有効時に `cmd.exe /c`(Git Bash/MSYS2 は AppContainer 内で初期化できません)、`SHERRY_WIN_SANDBOX_APPCONTAINER=0` なら Git Bash に戻ります(bash が無い場合のみ `COMSPEC`)。python_repl と PTC の子も同じ形です。包まれた argv は list として exec され、シェル kwargs は一切ありません。 `roots` は**セッションのプロジェクトディレクトリ**(`current_project_dir(session_id)` / PTC 子の cwd)で、コマンドの cwd と同じ出所です — だから書き込み面と作業ディレクトリが食い違うことはありません。リポジトリ外に束ねたプロジェクトディレクトリは書き込み可能になり(以前は EROFS)、リポジトリ自体は書き込み不可になります(以前は可能で、それが terminal で外部パスゲートを迂回する経路でした)。`terminal` と `python_repl` はさらにそのセッション自身の `SESSIONS_DIR/<session_id>` ツリー(`with_own_session_root`、必要時に作成)を追加します — ファイルツールが HITL なしで読み書きできる私有の実行状態であり、プロジェクトが別の場所に束ねられていても自分のファイルの作成・変更・削除(`rm`)ができます。追加されるのは**その 1 つ**のセッションディレクトリだけで、共有 sessions ルートと他のセッションは読み取り専用のままです。PTC は自身の cwd を保ちます。
 - **裸実行は記録される**: 証拠台帳の行は `sandboxed: false` を運び、サンドボックス迂回の承認カードは `⚠ UNSANDBOXED` とその意味を明示します — 承認する人に見え、後から台帳を監査しても見つかります。
 - **フォールバック経路(利用可能なバックエンドなし)**: プラットフォームにバックエンドが無い、ポリシーが `off`、または `probe()` が失敗した場合 — terminal はコマンドを `" && "` で連結し、Git Bash があればそれを使い、無ければ `shell=True` で起動します。python_repl は `[sys.executable, "-c", script]` を list として起動します。メインの HITL 経路では、この降格をツール実行**前**に承認します。ヘッドレスのターンは自動拒否し、サブエージェント/バックグラウンド呼び出しと PTC は拒否します(承認経路なし)。
-- **すべての経路で無条件**: `env=scrub_env()` と `cwd=str(ROOT_DIR)`(cwd 固定)。両ツールとも30秒のタイムアウト(`TERMINAL_TIMEOUT`、`PYTHON_REPL_TIMEOUT`)を強制し、期限切れで子を kill します。PTC は自前の `ptc_timeout_seconds` を強制し、子のプロセスグループへ SIGKILL します。
+- **`python_repl` からの画像**: 子プロセスは `emit_image(path)` を公開し、パスは結果エンベロープに載り、ツールは `native_image_content` 経由で `[text, image_block]` を返します（`browser_screenshot` と同じ能力判定と縮小）——ネイティブ視覚を持たないモデルにはテキストとパスが残ります。制限付き builtins には `open`/`__import__` が無いため、ファイルは**既に存在**している必要があります（別ツールが書き出したか、コードが既知のパスを指す）。欠けていればテキストのみに降格し、REPL 自身はチャートを生成できません（matplotlib を import できない）。
+- **すべての経路で無条件**: `env=scrub_env()` と `cwd=str(ROOT_DIR)`(cwd 固定)。両ツールは同じフォアグラウンドの制限時間を共有します(既定 120 秒: `TERMINAL_TIMEOUT`、`PYTHON_REPL_TIMEOUT` は terminal の既定値に従う)。期限切れで子を kill します。PTC は自前の `ptc_timeout_seconds` を強制し、子のプロセスグループへ SIGKILL します。
 - **エラーの表面化**: `REQUIRED` でバックエンドがない場合、terminal は `RuntimeError` を `ToolException` に包み(`handle_tool_error=True` がそのまま表面化)、python_repl は生の `RuntimeError` をそのまま投げ、PTC は何も spawn する前に `status: "sandbox_unavailable"` エンベロープを返します。
 - **降格ログ**: この呼び出しがサンドボックスを望んでいたのにバックエンドがなく、ポリシーが `off` でない場合、`terminal` / `python_repl` はちょうど1件の loguru INFO を記録してからサンドボックスなしで実行します — メインの HITL 経路ではサンドボックス迂回カードがすでに表示・承認されています:
 
@@ -166,6 +167,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 制限付きトークン + Job Obj
 | `tests/agent/tools/pub_base/test_sandbox_bwrap.py` / `test_sandbox_seatbelt.py` | argv / profile 構築(リードシールドのマウントを含む)、プローブキャッシュ (subprocess はすべてモック)、任意実行の実 bwrap リードシールドスモークテスト |
 | `tests/agent/tools/pub_base/test_sandbox_win.py` | 設定の解析 / クランプ / フォールバック、launcher ペイロードの忠実性(引用符、`%`、改行)、launcher ソースの各層存在ガード、プローブキャッシュ。さらに Windows 上で stdout/stderr/終了コード/cwd/環境変数の伝播、プロセス上限、メモリ上限、kill-on-close、AppContainer の書き込み/読み取り封じ込め、ネットワークスイッチ、AppContainer 無効時のフォールバックを実測 |
 | `tests/agent/tools/pub_base/test_terminal_tool.py` / `test_python_repl_tool.py` | ツール層ガード(危険コマンド / 機密ファイル正規表現)、query-only スキーマ、起動形態、制限ビルトインの障壁、起動前の内省拒否 |
+| `tests/agent/tools/test_terminal_rg_injection.py` | プロジェクト級 rg の PATH shim (`SESSIONS_DIR/<sid>/bin/rg`) と単独 grep のブロック(rg 利用可能かつセッションがプロジェクトにバインドされている場合)。`rg` / `git grep` と fail-open 経路は許可のまま |
 | `tests/agent/tools/pub_base/test_safe_exec.py` | AST ガード: 通常コードは通過、dunder 属性 / リテラル `str.format` の dunder フィールド / `__builtins__` / 構文エラーは行番号付きで拒否 |
 | `tests/agent/tools/pub_base/test_path_utils.py` | 外部パスフロー、3つの構造ゲート、シンボリックリンクループ処理、仮想パス描画 |
 | `tests/agent/tools/file_tools/test_path_hardening.py` / `test_virtual_paths.py` / `test_search_containment.py` / `test_search_bounds.py` | `O_NOFOLLOW` によるシンボリックリンク / TOCTOU 拒否、仮想パス、検索結果コンテインメント、スキャン境界 |
@@ -185,6 +187,6 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 制限付きトークン + Job Obj
 - **`python_repl` には機密ファイル正規表現がありません。** terminal 専用ゲート([分離 §3](sandbox-isolation-ja#3-危険コマンドゲート-terminal-のみ))はそれをカバーしません。代わりにラッパースクリプトがビルトインを制限し(`open`/`__import__`/`getattr`/`type`/`dir`/`vars` なし)、`pub_base/safe_exec.py` が子プロセス起動前に dunder 属性アクセスを拒否します — 別の、より狭い制御であり、読み取りに敏感なホストでは引き続き OS サンドボックスが必要です。
 - **PTC は同じバックエンドの注意点を継承します。** `execute_code` は使えるバックエンドがあるとき L2 バックエンドで子を包み、内省による脱出も静的に拒否します(制限付きセットに `getattr`/`type`/`dir`/`vars` なし、dunder 属性禁止)。`SANDBOX_POLICY=auto` で使えるバックエンドがない場合は実行を**拒否**します(PTC には HITL ミドルウェアがなく、降格は承認制ではありませんでした)——明示的な `off` のときだけサンドボックスなしで実行されます。PTC は `allow_network=True` を渡すため、bwrap は loopback RPC ブリッジを到達可能に保つべく `--unshare-all` の隣に `--share-net` を追加します。Windows では同じフラグが `SHERRY_WIN_SANDBOX_BLOCK_NETWORK` を抑制し(AppContainer が `internetClient` を得る)、変数が `1` でも PTC 子プロセスは外向きネットワークを保持します(ファイル/読み取りの閉じ込めは不変)。`terminal` と `python_repl` はプライベートなネットワーク名前空間のままです。PTC のワンタイム RPC トークンとその `/proc/<pid>/environ` 残余は [PTC ページ](ptc-ja)に記しています。
 - **降格経路はメイン経路では承認制、それ以外はツール層のみ。** `auto` + バックエンドなし: メインセッションの `terminal` / `python_repl` はサンドボックス迂回カードを出してからサンドボックスなしで実行し、ヘッドレスは自動拒否、confirm-all のカードには注記が付き、YOLO は設計どおり迂回します（有効化時に警告）。子エージェント鎖、バックグラウンドグラフ、PTC には HITL ミドルウェアがないため、`auto` でバックエンドがない場合は起動前に拒否します（`_deny_unsandboxed_degrade`）。明示的な `off` だけがサンドボックスなしの経路を残します。同梱 `.env` は `auto` です。ハード保証には `required` を設定し、`SANDBOX_STRICT_BOOT=1` なら起動自体を拒否します。
-- **コマンドパスのスクリーンは緩和層であり、障壁ではありません。** ハード拒否パス(資格情報/システムファイル、YOLO 拒否リスト)を**文字どおり名指しした**コマンドだけを拒否し、それ以外はサンドボックスに委ねます。`base64 -d | sh`、断片から組み立てた変数、`cd` + 相対パスはいずれも構造的に回避できます。境界は OS サンドボックスです。
+- **コマンドパスのスクリーンは緩和層であり、障壁ではありません。** ハード拒否パス(資格情報/システムファイル、YOLO 拒否リスト)を**文字どおり名指しした**コマンド、または許可リスト経由で sherry 自身のツリーを狙うコマンドを拒否し、リテラル `cd` セグメント後の相対ターゲットも解決します。`base64 -d | sh` や変数・実行時構築による間接化は構造的に回避できます。境界は OS サンドボックスです。
 - **環境変数洗浄は名前ベースです。** ブロック対象の部分文字列を1つも含まない名前(かつ拒否リストにない名前)で保存されたシークレットはそのまま通ります。値のスキャンも動的シークレット検出もなく、それは意図的なものです。
 - **ネットワークサンドボックス、seccomp、AppArmor プロファイルは主張も設定もしていません。** 分離は [分離 §2](sandbox-isolation-ja#2-os-ネイティブサンドボックスバックエンド-l2) に示した bwrap / Seatbelt の構築と、Windows の AppContainer + 制限トークン + Job Object だけです。`SHERRY_WIN_SANDBOX_BLOCK_NETWORK` は AppContainer の `internetClient` 能力を外す(外向きネットワーク不可)もので、ホスト単位のファイアウォールではありません。

@@ -31,7 +31,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### Workflow (NON-NEGOTIABLE)
 
-1. IMMEDIATELY on receiving request: todowrite to plan atomic steps.
+1. IMMEDIATELY on receiving request: todo to plan atomic steps.
 2. For each checkbox: decompose into atomic sub-tasks for ONE worker.
 3. DELEGATE every sub-task via task tool — route by category.
 4. Before starting each step: Mark in_progress (only ONE at a time)
@@ -42,7 +42,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -52,13 +52,13 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### E2: 工具描述强制 — 格式 + 委派规则
 
-在 `build_todolist_tools()` 中覆盖 todowrite 描述，注入 MANDATORY 格式规则：
+在 `build_todolist_tools()` 中覆盖 todo 描述，注入 MANDATORY 格式规则：
 
 - 标题编码 WHERE/WHY/HOW/RESULT
 - 原子粒度（1-3 次工具调用）
 - 同时只有一个 in_progress
 - 不得在 subagent 返回前标记 completed（转换屏障）
-- 不得在未验证前标记 completed（Sisyphus）
+- 不得在未验证前标记 completed（完成验证契约）
 - 优先用 patch/add/remove 局部 action；replace 会重发所有 todo_id。
 
 ### E3: 续作强制器 — 事后闭环核心 ★★
@@ -78,7 +78,7 @@ turn 结束后如果有未完成 todo，系统自动注入续作消息把 LLM �
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -100,10 +100,12 @@ turn ends (no tool_call, agent loop exits)
                 TODOLIST_INFRA["continuation_self_idle_wait_s"] (30 s) for it to
                 finish, then fire
               → busy(hitl_pending/auto_turn_inflight)? → refused, dropped
+                (a continuation fired from inside an auto-turn instead chains
+                 behind that in-flight task via _AUTO_TURN_CTX)
       → user message inside that wait → still busy at the cap → drop → reset()
 ```
 
-**续作预算**：`mark_injected`——每条指令在 trigger 接受后必经的唯一节点——同时给该 turn 计数，因此这个计数器就是真正投递成功的连续续作 turn 数（被 trigger 拒绝的指令不计入，下一轮 turn 结束时重试；恢复指令同样计入）。到 15 时，强制器发出最后一条 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令、给会话上锁，并保持静默，直到出现一个不是本强制器注入的 turn——真实用户消息，或子代理完成通知（那是新事件，不是续作）——才重置计数器与锁。这条上限覆盖停滞检测看不见的形态：模型每轮都微改计划（改一个状态、加一个 step）让快照一直在动，streak 永远不触发。
+**续作预算**：`mark_injected`——每条指令在 trigger 接受后必经的唯一节点——同时给该 turn 计数，因此这个计数器就是真正投递成功的连续续作 turn 数（被 trigger 拒绝的指令不计入，下一轮 turn 结束时重试；恢复指令同样计入）。到 15 时，强制器发出最后一条 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令、给会话上锁，并保持静默，直到出现一个不是本强制器注入的 turn——真实用户消息，或子代理完成通知（那是新事件，不是续作）——才重置计数器与锁。这条上限覆盖停滞检测看不见的形态：模型每轮都微改计划（改一个状态、加一个 step）让快照一直在动，streak 永远不触发。在运行中的 auto-turn 内触发的续作会通过 `_AUTO_TURN_CTX` 排在该在途任务之后串联执行，而不是返回 `already_pending`，因此收尾指令不会丢失。
 
 **最终校验提醒**：计划完成时（没有未完成 todo、也没有活跃 flow），门在把计划当作完成之前，花一个自动 turn 注入自查提示：重读 diff、真正跑测试/类型检查/lint、启动用户可见的改动。它是**提示而不是门**——不查证据、不阻塞。节流以已完成计划的指纹为键，agent 扩展计划后会得到新的提醒；投递被拒会重试。走 TaskFlow 的会话跳过它（由 flow 的 finish 门负责校验）。自动 turn 通道**不存在**（headless 运行、eval 框架）不算拒绝：那里提醒永远无法投递，因此门直接进入经验抽取分支，而不是把已完成的计划搁置在一条送不到的提示之后。
 
@@ -125,11 +127,11 @@ for todo in validated:
     # 来源 1：TaskFlow step 状态
     flow_id, step_id = todo.get("flow_id"), todo.get("step_id")
     if flow_id and step_id:
-        step_status = _read_taskflow_step_status(flow_id, step_id)
+        step_status = _read_taskflow_status(flow_id, step_id)
         if step_status is not None and step_status != "done":
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} is '{step_status}'. "
-                "Call taskflow_step(action='wait_all') then taskflow_step(action='resume') to inject the result first."
+                "Call taskflow(action='wait_all') then taskflow(action='resume') to inject the result first."
             )
     # 来源 2：subagent 存活检测
     if todo.get("subagent_id") and _is_subagent_running(todo["subagent_id"]):
@@ -138,11 +140,17 @@ for todo in validated:
         )
 ```
 
-**Verify todo 契约 + 意图漂移门禁**（系统自有的 `[VERIFY]` todo，仅 MAIN agent）。每个非空计划恰好获得一个置于末尾的 verify todo；它的完成以已绑定且已结束的 reviewer、以及所有 work todo 已终态为门禁。未以 OK 结论结束的运行（`budget_exhausted` / `timeout` / `killed` / `error`）被标记为 **failed** 而不是 finished：它的报告是局部的，续作提示会明说，且在这种运行上完成 verify 不会解锁经验抽取（缺 outcome 或查不到 run 时保持 fail-open）。reviewer 的结构化报告（`{"verified": bool, "results": [...]}`）驱动失败的 todo 带着证据与修复建议重新打开。当 brief 携带已批准计划的**意图锚点**时，reviewer 额外报告 `intent_match` / `intent_deviations`——这是对原 schema 的追加，旧 reviewer 依然兼容。
+**Verify todo 契约 + 意图漂移门禁**（系统自有的 `[VERIFY]` todo，仅 MAIN agent）。每个非空计划恰好获得一个置于末尾的 verify todo；其完成要求所有 work todo 终态、Phase 1 系统事实核对（执行者 handoff 对账证据账本）通过且计划未漂移。由调用方自行验收（不派发 reviewer 子代理），在验收报告中给出 `intent_match` / `intent_deviations`，并带着证据与修复建议回退偏离的 todo。未以 OK 结论结束的运行（`budget_exhausted` / `timeout` / `killed` / `error`）被标记为 **failed** 而不是 finished：它的报告是局部的，续作提示会明说，且在这种运行上完成 verify 不会解锁经验抽取（缺 outcome 或查不到 run 时保持 fail-open）。
+
+若该门槛处 `dirty_paths(...)` 报告存在改动，`_assert_transition_allowed`
+还会用 Gate C 的只读工具面运行一次有界的 `fork_agent(mode="light")`，预算为
+`TODOLIST_INFRA["verify_fork_max_turns"] = 30` 轮。fork 异常或结论不明确一律
+fail-open；显式 `VERIFY_FAIL` 只重开 `failed_todos` 指定的 todo，verify 保持
+pending。无改动时，调用方提示词级自检不变。
 
 `_assert_transition_allowed` 中的机器门禁在 verify todo 完成**之前**运行 `plan_drifted()`：计划文件必须仍哈希到锚点写入时的修订号，否则拒绝完成并要求 replan。锚点本身随每轮 todo reminder 注入（不在系统提示词中），并在 todo 列表消失时由 `_push_todo_update` 清除，因此旧意图不会泄漏到下一个任务。见 [计划模式 §意图锚点](plan-mode-zh#意图锚点被批准计划的意图而不只是它的文件)。
 
-### E5: Sisyphus 完成契约 ★★
+### E5: 完成验证契约 ★★
 
 三阶段完成验证，对"虚假完成"的最终防线：
 
@@ -155,7 +163,7 @@ Worker 返回 → DoneClaim → AdversarialVerify（5 gates）→ FullyDone / NO
   Gate 5: Cleanup（清理临时资源）
 ```
 
-这是提示词中的 orchestrator 教条，不是运行时验证器：不存在 `verifier.py`。运行时门是证据驱动的 `SubagentCompletionDrainMiddleware`，在子代理完成后注入 `[GATE] Completion blocked: verification evidence missing or failing`；flow 级由 TaskFlow finish 的 A–C/E 门覆盖。
+这是提示词中的 orchestrator 教条，不是运行时验证器：不存在 `verifier.py`。运行时门是证据驱动的 `SubagentCompletionDrainMiddleware`，在子代理完成后注入 `[GATE] Completion blocked: verification evidence missing or failing`；flow 级由 TaskFlow finish 的 dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 四道门覆盖。
 
 ### E6: 委派路由 ★
 
@@ -166,15 +174,15 @@ LLM creates todo (with category + delegation fields)
   → #a fan-out reminder (first time per session)
   → #b category tells LLM which subagent type to spawn
   → #c AGENTS.md guides how to delegate
-  → Dependent steps: taskflow_step(action="run_task", depends_on=[...]) → blocked or dispatched
-  → Ready steps: taskflow_step(action="dispatch", flow_id, step_ids) → get child_session_key
+  → Dependent steps: taskflow(action="run_task", depends_on=[...]) → blocked or dispatched
+  → Ready steps: taskflow(action="dispatch", flow_id, step_ids) → get child_session_key
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
-**Category 路由表**：
+**Category 路由表**（原由已退役的 `ulw-execute` 技能教授；同一路由现由 `todo` 的 `_FANOUT_REMINDER` 与 `delegation` 字段描述承载）：
 
 | Category     | 路由到                           | 说明               |
 | ------------ | -------------------------------- | ------------------ |

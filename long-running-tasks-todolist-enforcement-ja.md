@@ -31,7 +31,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### Workflow (NON-NEGOTIABLE)
 
-1. IMMEDIATELY on receiving request: todowrite to plan atomic steps.
+1. IMMEDIATELY on receiving request: todo to plan atomic steps.
 2. For each checkbox: decompose into atomic sub-tasks for ONE worker.
 3. DELEGATE every sub-task via task tool — route by category.
 4. Before starting each step: Mark in_progress (only ONE at a time)
@@ -42,7 +42,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -52,7 +52,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### E2: ツール説明強制 — フォーマット + 委譲ルール
 
-`build_todolist_tools()` で todowrite の説明をオーバーライドし、MANDATORY フォーマットルールを注入：タイトルに WHERE/WHY/HOW/RESULT をエンコード、原子粒度、同時に1つの in_progress のみ、subagent 返却前に completed マークしない。ローカル action（patch/add/remove）を優先し、replace は全量書き換え時のみ使う。
+`build_todolist_tools()` で todo の説明をオーバーライドし、MANDATORY フォーマットルールを注入：タイトルに WHERE/WHY/HOW/RESULT をエンコード、原子粒度、同時に1つの in_progress のみ、subagent 返却前に completed マークしない。ローカル action（patch/add/remove）を優先し、replace は全量書き換え時のみ使う。
 
 ### E3: 継続強制器 — 事後クロージャのコア ★★
 
@@ -64,7 +64,7 @@ turn 終了後に未完了 todo があれば、システムが自動的に継続
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -86,10 +86,12 @@ turn ends (no tool_call, agent loop exits)
                 TODOLIST_INFRA["continuation_self_idle_wait_s"] (30 s) for it to
                 finish, then fire
               → busy(hitl_pending/auto_turn_inflight)? → refused, dropped
+                (a continuation fired from inside an auto-turn instead chains
+                 behind that in-flight task via _AUTO_TURN_CTX)
       → user message inside that wait → still busy at the cap → drop → reset()
 ```
 
-**継続バジェット**：`mark_injected`——すべての指令が trigger に受理された後に必ず通る唯一の点——はその turn もカウントするため、このカウンタは実際に配信された連続継続 turn 数そのものです（trigger に拒否された指令はカウントされず、次の turn 終了時に再試行されます。リカバリ指令もカウント対象です）。15 に達すると、強制器は最後の `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令を送り、セッションをラッチして、この強制器自身が注入していない turn——実際のユーザーメッセージ、または subagent 完了通知（新しいイベントであり継続ではない）——がカウンタとラッチをリセットするまで沈黙します。この上限は停滞検出が見逃す形（モデルが毎回わずかに計画を編集し——ステータスを1つ変え、step を1つ追加し——スナップショットを動かし続けるため streak が発火しない）をカバーします。
+**継続バジェット**：`mark_injected`——すべての指令が trigger に受理された後に必ず通る唯一の点——はその turn もカウントするため、このカウンタは実際に配信された連続継続 turn 数そのものです（trigger に拒否された指令はカウントされず、次の turn 終了時に再試行されます。リカバリ指令もカウント対象です）。15 に達すると、強制器は最後の `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令を送り、セッションをラッチして、この強制器自身が注入していない turn——実際のユーザーメッセージ、または subagent 完了通知（新しいイベントであり継続ではない）——がカウンタとラッチをリセットするまで沈黙します。この上限は停滞検出が見逃す形（モデルが毎回わずかに計画を編集し——ステータスを1つ変え、step を1つ追加し——スナップショットを動かし続けるため streak が発火しない）をカバーします。実行中の auto-turn 内から発火した継続は `already_pending` を返す代わりに `_AUTO_TURN_CTX` でその実行中タスクの後ろに連結されるため、締めくくり指令は失われません。
 
 **最終検証リマインダー**：計画が完了したとき（未完了 todo も開いている flow もない）、ゲートは計画を完了扱いにする前に 1 回の自動 turn で自己検証プロンプトを送る。diff を読み直し、テスト / 型チェック / lint を実際に実行し、ユーザー向けの変更は起動して確認する。これは**ゲートではなくプロンプト**で、証拠を検査せずブロックもしない。スロットルは完了した計画の fingerprint をキーにするため、計画を拡張すれば新しいリマインダーが届く。配信が拒否された場合は再試行する。TaskFlow のセッションはスキップする（flow の finish ゲートが検証を担う）。自動 turn チャネルが**存在しない**場合（headless 実行、eval ハーネス）は拒否とはみなさない——そこではリマインダーは決して届かないため、ゲートは完了済み計画を届かないプロンプトの後ろに取り残さず、スキル抽出へ進む。
 
@@ -111,11 +113,11 @@ for todo in validated:
     # ソース1：TaskFlow step ステータス
     flow_id, step_id = todo.get("flow_id"), todo.get("step_id")
     if flow_id and step_id:
-        step_status = _read_taskflow_step_status(flow_id, step_id)
+        step_status = _read_taskflow_status(flow_id, step_id)
         if step_status is not None and step_status != "done":
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} is '{step_status}'. "
-                "Call taskflow_step(action='wait_all') then taskflow_step(action='resume') to inject the result first."
+                "Call taskflow(action='wait_all') then taskflow(action='resume') to inject the result first."
             )
     # ソース2：subagent liveness
     if todo.get("subagent_id") and _is_subagent_running(todo["subagent_id"]):
@@ -124,11 +126,18 @@ for todo in validated:
         )
 ```
 
-**verify todo 契約 + インテントドリフトゲート**（システム所有の `[VERIFY]` todo、MAIN エージェントのみ）。空でない計画には末尾に 1 つの verify todo だけが付与されます。完了は、結び付いた reviewer が終了済みであることと、すべての work todo が終端であることが条件です。OK 以外の結末で終わった実行（`budget_exhausted` / `timeout` / `killed` / `error`）は finished ではなく **failed** として扱われます——レポートは部分的なもので、継続プロンプトがそう明示し、その実行の上で verify を完了してもスキル抽出は解錠されません（outcome や run が見つからない場合は fail-open）。reviewer の構造化レポート（`{"verified": bool, "results": [...]}`）は、失敗した todo を証拠と修正提案付きで再オープンします。brief に承認済み計画の**インテントアンカー**が含まれる場合、reviewer は追加で `intent_match` / `intent_deviations` を報告します——元スキーマへの追加であり、旧 reviewer も互換です。
+**verify todo 契約 + インテントドリフトゲート**（システム所有の `[VERIFY]` todo、MAIN エージェントのみ）。空でない計画には末尾に 1 つの verify todo だけが付与されます。完了には全 work todo の終端、Phase 1 のシステム事実照合（handoff と evidence ledger の対照）成功、計画未ドリフトが必要です。検証は呼び出し側が行い（reviewer サブエージェントは起動せず）、`intent_match` / `intent_deviations` を報告し、逸脱した todo を証拠と修正提案付きで再オープンします。OK 以外の結末で終わった実行（`budget_exhausted` / `timeout` / `killed` / `error`）は finished ではなく **failed** として扱われます——レポートは部分的なもので、継続プロンプトがそう明示し、その実行の上で verify を完了してもスキル抽出は解錠されません（outcome や run が見つからない場合は fail-open）。
+
+このゲートで `dirty_paths(...)` が変更済みパスを報告すると、`_assert_transition_allowed`
+は Gate C の読み取り専用ツール面を使い、有界な `fork_agent(mode="light")` を
+`TODOLIST_INFRA["verify_fork_max_turns"] = 30` 輪で追加実行します。fork 例外や
+明確でない verdict は fail-open です。明示的な `VERIFY_FAIL` は `failed_todos`
+に挙げられた todo だけを再オープンし、verify は pending のままです。変更が
+なければ呼び出し側のプロンプト級セルフチェックは変わりません。
 
 `_assert_transition_allowed` のマシンゲートは verify todo 完了**前**に `plan_drifted()` を走らせます。計画ファイルがアンカー書き込み時のリビジョンにハッシュ一致していなければ完了を拒否し、replan を要求します。アンカー自体は毎ターンの todo リマインダーに搭載され（システムプロンプトにはない）、todo リストが消えると `_push_todo_update` が消去するため、古い意図が次のタスクに漏れません。[計画モード §インテントアンカー](plan-mode-ja#インテントアンカー--承認された計画の意図をファイルではなく保持する) を参照。
 
-### E5: Sisyphus 完了契約 ★★
+### E5: 完了検証契約 ★★
 
 三段階完了検証で「虚偽完了」に対する最終防線：
 
@@ -143,7 +152,7 @@ Worker 返却 → DoneClaim → AdversarialVerify（5 gates）→ FullyDone / NO
   Gate 5: Cleanup（一時リソースのクリーンアップ）
 ```
 
-**実装**：`verifier.py`（~80 行）+ `subagent_completion_drain/core.py` 拡張（~15 行、subagent 完了後に Sisyphus 検証リマインダーを追記）。
+**実装**：`verifier.py` は存在しません。これはプロンプト上の教条であり、ランタイムゲートは `SubagentCompletionDrainMiddleware`（`subagent_completion_drain/core.py` 拡張、subagent 完了後に検証リマインダーを追記）です。
 
 ### E6: 委譲ルーティング ★
 
@@ -154,15 +163,15 @@ LLM creates todo (with category + delegation fields)
   → #a fan-out reminder (first time per session)
   → #b category tells LLM which subagent type to spawn
   → #c AGENTS.md guides how to delegate
-  → Dependent steps: taskflow_step(action="run_task", depends_on=[...]) → blocked or dispatched
-  → Ready steps: taskflow_step(action="dispatch", flow_id, step_ids) → get child_session_key
+  → Dependent steps: taskflow(action="run_task", depends_on=[...]) → blocked or dispatched
+  → Ready steps: taskflow(action="dispatch", flow_id, step_ids) → get child_session_key
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
-**Category ルーティング表**：
+**Category ルーティング表**（旧 `ulw-execute` スキルが教えていたもの。同じルーティングは現在 `todo` の `_FANOUT_REMINDER` と `delegation` フィールドの説明が担います）：
 
 | Category     | ルート先                         | 説明                                   |
 | ------------ | -------------------------------- | -------------------------------------- |

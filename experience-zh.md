@@ -17,7 +17,7 @@
 1. **所有抽取都扩展既有存储。** 产出分别落到 MEMORY.md / USER.md / FACTS.md、`skills/auto/`、或 `registry.db`；原始 handoff tree 只作审计，不作为面向模型的知识存储。没有任何抽取路径另建平行存储。
 2. **全部 fail-open。** 每个触发点都记录并吞掉自身失败。todo 存储损坏、plan 文件不可读、LLM 调用失败，都不会阻塞或打断主对话回合。
 3. **回合路径零阻塞。** 压缩后 todo fork 与压缩时后台评审 都是 fire-and-forget 后台任务；memory review 与 技能评审 作为独立子 agent 在 BACKGROUND_REVIEW 车道上运行，绝不阻塞模型调用。
-4. **每条抽取路径都需要工具。** memory review、技能评审 与 todo fork 都是 `create_agent` fork，因为各自都要通过工具写入（`memory`、`skill_manage`、`todowrite`）；不再存在独立的纯抽取调用。
+4. **每条抽取路径都需要工具。** memory review、技能评审 与 todo fork 都是 `create_agent` fork，因为各自都要通过工具写入（`memory`、`skill_manage`、`todo`）；不再存在独立的纯抽取调用。
 5. **计划完成只维护 skill。** plan 完成后的通道不写 knowledge、不写 FACTS；持久产出是类级 skill 变更，或 judge 认可的 no-op。
 
 ## 触发 × 机制 × 落点
@@ -26,7 +26,7 @@
 |---|---|---|
 | 每次压缩 | 记忆复盘（`_execute_memory_review`）：只收**被丢弃**的那段，**原文**发在"本轮刚用过的"模型配置上（`_build_session_model`），并复刻会话的系统提示词与工具面，使请求命中前缀缓存；`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` 则改为折叠（最近 24 条原文，更早的每条截断成一行） | 经 `memory` 工具写入 MEMORY.md / USER.md / FACTS.md |
 | 计划完成——轮次边界上全部 todo 为 `completed` / `cancelled`（**不在压缩时**） | 技能评审（`_run_skill_review`）：完成钩子（`PlanContinuationEnforcer` → `maybe_trigger_skill_review`）用**辅助模型** fork 专用 agent，使用 `_SKILL_REVIEW_PROMPT`，且**不带任何对话历史** | `skills/auto/`（类级技能 + `<module>-notes`）；允许 judge 认可的 no-op；原始 `handoff-tree.json` 先写盘审计 |
-| 压缩后（cut 确实丢弃了消息） | todo fork（`update_todos_from_compaction`）：fire-and-forget 后台评审 agent，使用 `_COMPRESSION_TODO_PROMPT` | 经绑定主会话的 `todowrite` 垫片写入 `registry.db` |
+| 压缩后（cut 确实丢弃了消息） | todo fork（`update_todos_from_compaction`）：fire-and-forget 后台评审 agent，使用 `_COMPRESSION_TODO_PROMPT` | 经绑定主会话的 `todo` 垫片写入 `registry.db` |
 | 删除主会话（purge 之前） | session-end salvage（`salvage_session_memory`）：快照 checkpoint transcript，捕获模型/系统提示词/工具面，只读计算压缩切割线，然后运行两次独立 memory review——第一波处理本会被压缩的前缀，第二波在重载 memory 并重建提示词后处理保留的尾部 | 经 `memory` 工具写入 MEMORY.md / USER.md / FACTS.md |
 
 ## 触发详情
@@ -52,7 +52,7 @@
 1. `_build_plan_context` 读取 plan 文件、todos、子代理 runs（result_text 截断 24 KB），以及有界 `feedback`：最近消息中的 `skill_view` 调用 + `.usage.json` 最近条目（`loaded_skills`），以及最近回合的用户纠正（`user_corrections`）。internal carrier、system reminder、workspace notice 都被排除。没有 todo 返回 `{}`，pass 跳过。
 2. LLM 之前先把原始合并 handoff tree 原子写入 `handoff-tree.json` 审计；它不是面向模型的知识读取入口。
 3. `_SKILL_REVIEW_PROMPT` 用压缩上下文渲染，交给专用 agent（辅助模型，temperature=0，**不带对话**）。工具面显式绑定 `skill_list` / `skill_view` / `skill_manage`；`knowledge` 和 `memory` 不在其中，因此不能写知识或 FACTS。
-4. Prompt 明确映射证据：`success_steps` → 步骤/验证，`failed_branches` → pitfalls / `when_not_to_use`，`hard_constraints` → guardrails，`locked_decisions` → rationale，`user_corrections` → body / `when_to_use`。优先 patch 本次加载的 skill，其次已有类级 umbrella，再次支持文件，最后才新建类级 skill。只有带具体理由才允许 no-op。可见性上默认**省略** `scope`（主代理与子代理均可见），只有当流程依赖主代理专属能力（`sessions_spawn` / `taskflow_*` / `todowrite` 等委托编排、`skill_manage`）时才写 `main_only`，只有纯子代理执行套路才写 `subagent_only`；质量 judge 返回 `scope_valid`，声明与正文矛盾时判定失败并带反馈重试。
+4. Prompt 明确映射证据：`success_steps` → 步骤/验证，`failed_branches` → pitfalls / `when_not_to_use`，`hard_constraints` → guardrails，`locked_decisions` → rationale，`user_corrections` → body / `when_to_use`。优先 patch 本次加载的 skill，其次已有类级 umbrella，再次支持文件，最后才新建类级 skill。只有带具体理由才允许 no-op。可见性上默认**省略** `scope`（主代理与子代理均可见），只有当流程依赖主代理专属能力（`sessions_spawn` / `taskflow_*` 等委托编排、`skill_manage`；`todo` 已是 `scope=both`）时才写 `main_only`，只有纯子代理执行套路才写 `subagent_only`；质量 judge 返回 `scope_valid`，声明与正文矛盾时判定失败并带反馈重试。
 
 实现细节：`summarization/background_reviews.py` 的 `_run_skill_review` 使用 `_create_skill_review_agent`，在 `skill_review_lock` 下运行；`state_register_db` 保存指纹，`outcome` 来自 subagent runs，失败标志为 `False`。
 
@@ -80,7 +80,7 @@
 - 会话有非空 todo 列表；
 - 存在运行中的事件循环（同步压缩路径会跳过，并打 debug 日志）。
 
-`update_todos_from_compaction` 运行一个后台评审 agent，系统提示为 `_COMPRESSION_TODO_PROMPT`，工具恰好一个：`_build_main_session_todowrite(session_id)`。该 fork 依据被丢弃片段核对当前 todo 列表：把实际完成的项标为 `completed`，把放弃或被取代的项标为 `cancelled`，把有证据的新工作加为 `pending`，并在一次 `todowrite` 调用中写回**完整**列表（全量替换，而非增量）。若无变化，则原样写回。
+`update_todos_from_compaction` 运行一个后台评审 agent，系统提示为 `_COMPRESSION_TODO_PROMPT`，工具恰好一个：`_build_main_session_todo(session_id)`。该 fork 依据被丢弃片段核对当前 todo 列表：把实际完成的项标为 `completed`，把放弃或被取代的项标为 `cancelled`，把有证据的新工作加为 `pending`，并在一次 `todo` 调用中写回**完整**列表（全量替换，而非增量）。若无变化，则原样写回。
 
 fork 的结果消息只记录日志。任何内容都不会进入主图或其 checkpointer，派生会话的中间件状态在 `finally` 中清理。
 
@@ -93,6 +93,10 @@ fork 的结果消息只记录日志。任何内容都不会进入主图或其 ch
 - 两波都在 BACKGROUND_REVIEW 车道运行，各自使用派生的会话键（`<session_id>::session-end-salvage:1|2`），无 checkpointer；键在 `finally` 清理。`memory` 工具的 `background_review_memory` metadata 是执行门禁，因此第一波可以为了 cache-warm 复刻会话工具面，但删除后无法调用 `knowledge` 或 plan 工具。
 - 快照、提示词重建、超时、模型异常等所有失败都记录并吞掉。进程退出可能放弃未完成的后台复盘，这是立即删除的既定取舍。配置：`BACKGROUND_REVIEW_CONFIG["session_end_review_enabled"]` 与 `BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]`（每波，默认 120 秒）。
 
+## 只读 pip 技能
+
+`scan_skills()` 还会发现安装在 Python 包里的技能：`pip_skill_dirs()` 扫描 `site.getsitepackages()` 与 `getusersitepackages()` 下的 `cli_anything/*/skills/SKILL.md`。它们从不复制进 `skills/`；条目标记 `source: "pip"` 与虚拟路径 `./skills/pip/<app>/SKILL.md`（分类 `third_party`），默认启用，同名仓库技能优先。`skill_view` 直接读取包内路径并返回虚拟 `path`；`GET /skills/skills/pip/<app>/SKILL.md` 用 app/rest 路径穿越校验解析同一虚拟位置。`SHERRY_PIP_SKILLS=0` 可关闭扫描。新安装的包要等下一次快照重建（启动或任意技能写入）才进入索引。测试：`tests/skills/test_pip_skills.py`。
+
 ## Curator（技能策展）
 
 **frontmatter 契约（索引就是触发器）。** `<available_skills>` 只渲染技能的 frontmatter —— 正文要加载后才读 —— 所以这些字段就是路由信号：`description`（能力概述）、`when_to_use`（**必填**：这些路径创建或修补的每个技能都要写，写明应该加载它的具体场景／用户意图）与 `when_not_to_use`（可选：排除条件与替代方案）。可选的 `roles: [...]` 可把技能限制给特定的子代理功能角色（省略则所有角色可见；主代理与身份角色 GENERAL 跳过该检查）。加载器用 CJK 感知的 token 预算（60 / 50 / 50 token）渲染这两个附加标签并做 XML 转义；前端技能 tooltip 展示同样三个字段。curator 还加了更窄的第二层：伞状技能的 frontmatter 覆盖整个技能，而每个 `##` 子能力段落以自己的一行 `**When to use:**` 开头（确有排除时才加 `**When NOT to use:**`），模型 `skill_view` 后即可选对段落。它的确定性回退写出同样的形状，从合并理由里启发式提取这些条件。
@@ -104,7 +108,7 @@ Curator（`context_engine/curator/`）是维护 `skills/auto/` 技能库生命�
 **何时运行。** 只有两道门都通过才会执行：
 
 - `should_run_now()`——已启用、未暂停，且 `last_run_at` 已超过生效间隔（`context_engine/curator/transitions.py:21-39`）。生效间隔取自 `curator.interval_hours`，默认 168 小时 / 7 天（`config/sherry_settings.py:43`），客户端可通过 `.curator_state` 中的 `auto_interval_days` 覆盖为 1–5 天（`context_engine/curator/config.py:97-107`）；
-- Agent 空闲时长达到 `curator.min_idle_hours`，默认 2 小时（`context_engine/curator/orchestrator.py:108-115`）。每次用户回合都会重置该空闲计时器（`server/service/messages.py:190`）。
+- Agent 空闲时长达到 `curator.min_idle_hours`，默认 2 小时（`context_engine/curator/orchestrator.py:108-115`）。每次用户回合都会重置该空闲计时器（`server/service/stream/messages.py:190`）。
 
 UI 可通过 `POST /curator/run` 强制触发一次运行，它在工作线程中调用 `run_curator_review()`（`server/trigger/http/curator.py:129-160`）。归档入口就在旁边：`POST /curator/restore`（body `{"name": "<skill>"}` → `{success, message}`；未知名称、bundled/hub 遮蔽或目标已存在返回 HTTP 400）和 `GET /curator/archived`（`{success, archived, count}`），两者都由 curator 层 `restore_skill()` / `list_archived()` 支撑（`server/trigger/http/curator.py:163-204`）。
 
@@ -123,11 +127,11 @@ UI 可通过 `POST /curator/run` 强制触发一次运行，它在工作线程�
 | skill-review 工具面 | 只绑定 `skill_list` / `skill_view` / `skill_manage`；knowledge/memory 不存在。 |
 | skill-review 回滚 | 每次尝试先快照 `skills/auto`；judge 拒绝时先恢复该快照再重试。 |
 | 后台评审 metadata 白名单（`metadata["background_review"]`，`_BackgroundReviewLimitTool` 默认规则） | memory review 与 skill review 只能调用带 background_review 标记的工具。其它任何主工具都返回错误 `ToolMessage`，不执行。 |
-| 压缩 metadata 白名单（`metadata["todo_update"] is True`，`_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`） | 压缩 fork 恰好只放行带该 metadata 标记的 `todowrite` 垫片。 |
+| 压缩 metadata 白名单（`metadata["todo_update"] is True`，`_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`） | 压缩 fork 恰好只放行带该 metadata 标记的 `todo` 垫片。 |
 | 派生会话键 `<id>::compression-todo` | 压缩 fork 的 `IterationBudget` / `ToolGuardrails` / `ToolCallNormalize` 状态键不会与主会话冲突，因为 fork 运行期间主会话正处在 `awrap_model_call` 中。只有 `compression_todo_update_lock` 有意写在主会话上，作为跨路径防重入协调器。 |
 | 派生会话键 `<id>::session-end-salvage:1|2` | 删除后的两波复盘运行在每波派生键下，引擎状态在 `finally` 中清理，不会复活已删除会话的 state；任务集合 `_SESSION_END_REVIEW_TASKS` 持有强引用。 |
 | `background_review_memory` 执行门禁（`metadata["background_review_memory"] is True`，`_BackgroundReviewLimitTool(allowed_metadata_key="background_review_memory")`） | 第一波可以为 cache-warm 复刻会话工具面，但只有 `memory` 可执行；删除后 `knowledge` 与 plan 工具被拒绝。 |
-| 绑定主会话的 `todowrite` 垫片 | fork 图运行在派生键下，因此由状态注入的真实 `todowrite` 会解析到错误会话。垫片逐字复用真实工具的 `args_schema` 与 `description`（零 schema 漂移），丢弃注入的 `session_id`，并绑定构建时捕获的主会话 id。 |
+| 绑定主会话的 `todo` 垫片 | fork 图运行在派生键下，因此由状态注入的真实 `todo` 会解析到错误会话。垫片逐字复用真实工具的 `args_schema` 与 `description`（零 schema 漂移），丢弃注入的 `session_id`，并绑定构建时捕获的主会话 id。 |
 | 只读 fork、无 checkpointer | 每个后台评审 / 技能评审 fork 的结果消息都只记录并丢弃。fork 无 checkpointer，无法写主图状态。 |
 | 每会话防重入锁 | `background_review_memory_lock`、`skill_review_lock`、`compression_todo_update_lock` 阻止同一抽取路径重叠运行。任一评审锁被持有时，压缩调度器完全跳过派发（不排队）。 |
 | fail-open 边界 | 每条路径都用 `try/except` 包裹工作、记录日志并返回。任何抽取失败都不会传播进回合、压缩或其它抽取。 |
@@ -185,7 +189,7 @@ uv run pytest \
 ```
 
 - `test_session_end_review.py`：删除快照、只读压缩切割、第一波 → 提示词重建 → 第二波顺序、cutoff/空/开关/重复/失败分支、派生状态清理，以及两波都写入 MEMORY.md/USER.md。
-- `test_compression_todo_update.py`：触发门槛、fire-and-forget 调度、防重入锁、fail-open 释放、提示内容、`todo_update` metadata 门禁，以及完整 fork 隔离（派生键、主会话 `todowrite` 垫片、无 checkpointer / 消息泄漏）。
+- `test_compression_todo_update.py`：触发门槛、fire-and-forget 调度、防重入锁、fail-open 释放、提示内容、`todo_update` metadata 门禁，以及完整 fork 隔离（派生键、主会话 `todo` 垫片、无 checkpointer / 消息泄漏）。
 - `test_compression_background_reviews.py`：压缩时派发（memory review 从 compact 接缝触发；无切点压缩不派发）。`test_memory_review_digest.py` 钉住被丢弃段的接线、cache_warm 的模型重建（descriptor 字段、环境默认回退、会话工具面），以及 `memory_review_mode="digest"` 下的折叠。持久化断言位于 `tests/agent/middlewares/message_persistence/`。
 - `test_compression_cooldown_persist.py`：冷却跨重启存活。
 - `test_skill_review_trigger.py`：`_detect_todo_all_complete` 四个分支、`schedule_memory_review` 的每次压缩派发记忆回顾与锁语义，以及 `_build_plan_context`。
@@ -207,7 +211,7 @@ uv run python evals/evals.py skill_review
 
 ## 已知边界
 
-- **压缩 fork 有意不给 `todoread`。** 只放行带 `todo_update` 标记的 `todowrite` 垫片；fork 在提示中已收到当前列表，`todoread` 有意不打标记（`agent/tools/todolist/tools/__init__.py`）。
+- **压缩 fork 有意不给 `todo`。** 只放行带 `todo_update` 标记的 `todo` 垫片；fork 在提示中已收到当前列表，`todo` 有意不打标记（`agent/tools/todolist/tools/__init__.py`）。
 - **FACTS.md 是单文件记忆。** 它与 MEMORY.md / USER.md 同机制（单文件、`§` 分隔条目、原子改名写入、每文件字符上限），并注入每次系统提示；它不是分层/分类存储，超出上限时最旧条目滚动淘汰。
 - **冷却只抑制主动压缩。** `compaction_cooldown_rounds`（3）在实际压缩后阻止 T1 / T2 / T3 压缩；T4 / T5 提供方错误恢复在构造上绕过冷却、每回合尝试上限等反抖动门槛。
 

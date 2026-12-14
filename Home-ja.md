@@ -12,6 +12,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🧱 安定したシステムプロンプトとリマインダー層](context-governance-system-reminder-ja) | `wiki/context-governance/system-reminder` |
 | [🔧 ツール結果エンリッチメントキュー](context-governance-tool-result-enrichment-ja) | `wiki/context-governance/tool-result-enrichment` |
 | [🐞 デバッグループ：ブラウザ捕捉と LSP 編集時診断](debug-loop-ja) | `wiki/debug-loop` |
+| [デスクトップ自動化（CUA）](desktop-ja) | `wiki/desktop` |
 | [評価](evals-ja) | `wiki/evals` |
 | [🧪 プロダクト側の評価実践知見](evals-product-practices-ja) | `wiki/evals/product-practices` |
 | [🛡️ プロダクト側の B クラス評価実践知見](evals-product-practices-b-ja) | `wiki/evals/product-practices-b` |
@@ -19,6 +20,7 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [専門家チームモード](expert-team-ja) | `wiki/expert-team` |
 | [🛡️ ファイル書き込みの安全性](file-safety-ja) | `wiki/file-safety` |
 | [🏢 Fleet デプロイ：テナントごとに 1 つの Sherry cell](fleet-ja) | `wiki/fleet` |
+| [有限状態機械マトリクスカバレッジ](fsm-coverage-ja) | `wiki/fsm-coverage` |
 | [GraphRAG パスクエリ](graph-rag-ja) | `wiki/graph-rag` |
 | [🛡️ 高リスク操作の保護](high-risk-guard-ja) | `wiki/high-risk-guard` |
 | [🔁 LDW リプレイ](ldw-ja) | `wiki/ldw` |
@@ -57,5 +59,6 @@ Sherry Agent の機構ドキュメント：コンテキスト管理、ツール�
 | [🛡️ 200K MAX_TOKEN ガード](token-guard-ja) | `wiki/token-guard` |
 | [🛡️ 適用、エンドポイント、フロントエンド](token-guard-enforcement-ja) | `wiki/token-guard/enforcement` |
 | [🧵 ツール並列安全](tool-parallel-safety-ja) | `wiki/tool-parallel-safety` |
+| [🧩 WASM プラグイン宿主](wasm-plugins-ja) | `wiki/wasm-plugins` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)

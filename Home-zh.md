@@ -12,6 +12,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🧱 稳定系统提示词与提醒层](context-governance-system-reminder-zh) | `wiki/context-governance/system-reminder` |
 | [🔧 工具结果增强队列](context-governance-tool-result-enrichment-zh) | `wiki/context-governance/tool-result-enrichment` |
 | [🐞 调试闭环：浏览器捕获 + LSP 编辑期诊断](debug-loop-zh) | `wiki/debug-loop` |
+| [桌面自动化（CUA）](desktop-zh) | `wiki/desktop` |
 | [评测](evals-zh) | `wiki/evals` |
 | [🧪 产品侧的评测实战经验](evals-product-practices-zh) | `wiki/evals/product-practices` |
 | [🛡️ 产品侧的 B 类评测实战经验](evals-product-practices-b-zh) | `wiki/evals/product-practices-b` |
@@ -19,6 +20,7 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [专家团模式](expert-team-zh) | `wiki/expert-team` |
 | [🛡️ 文件写入安全](file-safety-zh) | `wiki/file-safety` |
 | [🏢 Fleet 部署：每租户一个 Sherry cell](fleet-zh) | `wiki/fleet` |
+| [有限状态机矩阵覆盖](fsm-coverage-zh) | `wiki/fsm-coverage` |
 | [GraphRAG 路径查询](graph-rag-zh) | `wiki/graph-rag` |
 | [🛡️ 高危操作防护](high-risk-guard-zh) | `wiki/high-risk-guard` |
 | [🔁 LDW 重放](ldw-zh) | `wiki/ldw` |
@@ -57,5 +59,6 @@ Sherry Agent 的机制级文档：上下文治理、工具与安全、记忆、�
 | [🛡️ 200K MAX_TOKEN 强制闸门](token-guard-zh) | `wiki/token-guard` |
 | [🛡️ 执法、接口与前端](token-guard-enforcement-zh) | `wiki/token-guard/enforcement` |
 | [🧵 工具并行安全](tool-parallel-safety-zh) | `wiki/tool-parallel-safety` |
+| [🧩 WASM 插件宿主](wasm-plugins-zh) | `wiki/wasm-plugins` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)

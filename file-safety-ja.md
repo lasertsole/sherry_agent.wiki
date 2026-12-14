@@ -21,6 +21,7 @@
 - [行セレクター、検索モード、書き込み時フォーマット](#-行セレクター検索モード書き込み時フォーマット)
 - [Shadow git チェックポイント](#-shadow-git-チェックポイント旧-git-準備ゲートは廃止)
 - [隔離サブエージェントワークスペース（git worktree）](#-隔離サブエージェントワークスペースgit-worktree)
+- [サブエージェントの書き込み範囲（`writable_dirs`）](#-サブエージェントの書き込み範囲writable_dirs)
 - [代替案と実測](#%EF%B8%8F-代替案と実測)
 - [リソースファイルとエンコーディング](#%EF%B8%8F-リソースファイルとエンコーディング)
 - [境界](#-境界)
@@ -100,7 +101,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 ## 📖 読み取り先行ライセンス
 
-`write_file` は盲目の上書きです：対象を読まないため、CAS へ持ち込める revision がなく、このセッションが一度も見ていない内容を破壊し得ました。`read_state.py` が欠けていた前提条件を供給します——プロセス内の `(セッション, 解決済みパス) → revision` 写像で、餌は次の 2 つの事象だけです：
+`write_file` は盲目の上書きです：対象を読まないため、CAS へ持ち込める revision がなく、このセッションが一度も見ていない内容を破壊し得ました。`read_state.py` が欠けていた前提条件を供給します——プロセス内 LRU の `(セッション, 解決済みパス) → revision` 写像で、共有 `registry.db` の `read_licenses` テーブルに保存され、再起動後最初の `licensed()` 呼び出しで遅延復元されます。餌は次の 2 つの事象だけです：
 
 - **完全**な `read_file`（先頭ページ、切り詰めなし。部分読みは何も許諾しません）。revision は開いたディスクリプタの `fstat` から取るため、読み取り中に差し替えられたパスが、セッションの見ていないバイトを許諾することはありません。
 - セッション自身によるファイル全体の `write_file`。その内容はセッションが書いたものだからです。
@@ -112,7 +113,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 - まだ存在しないパスは `absent` として許諾され、他の書き手に先を越された作成は上書きではなく拒否されます；
 - ディレクトリやシンボリックリンクの対象はゲートを素通りします——それ自身のエラーが正しい答えであり、「まず読む」は無意味だからです。
 
-レジストリには上限があり（4096 件、LRU）、**永続化されません**：再起動でライセンスは忘れられ、既存ファイルへの次の上書きは「まず読む」を返します——代償は再読 1 回で、失う編集は決してありません。追い出しは保護を落とすだけで、与えはしません。
+アクティブなレジストリには上限があり（4096 件、LRU）、**永続化されます**：ライセンスは `registry.db` に upsert され、再起動後に遅延復元されます。したがって未変更のファイルは直接上書きでき、プロセス停止中に外部で変わったファイルは引き続き CAS で拒否されます。すべての DB 操作は fail-open で、テーブルが読めなければ従来の「まず読む」へ退化し、編集を失うことはありません。追い出しはテーブル行も削除するため保護が復活せず、30 日間更新のない古い行は起動時に掃除されます。セッション削除はメモリと行の両方を消します。
 
 **圧縮もライセンスを終わらせます。** 要約ミドルウェアが `read_file` の結果を捨てるとき——内容がパスだけを挙げる要約に置き換わります——その読み取りが与えたライセンスも同時に破棄され、以降の `write_file` は古い記憶からの盲目的な上書きではなく「まず読む」と答えます。失うのは**最新の**読み取りが捨てられたファイルだけです：保持側の末尾にあるより新しい読み取りはライセンスを保ちます。このスキャンは fail-open で、パス引数を解決できない場合や、読み取り後にセッションがプロジェクトディレクトリを切り替えた場合は従来の挙動（ライセンスが残る）へ劣化します。
 
@@ -164,7 +165,13 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 両スイッチがオフのとき、`build_main_tools()` はこの機能の無いビルドと**バイト単位で同一**で、`GET /agent/catalog` に coordination グループも出ません：既定のツール面、そのトークンコスト、すべてのプリセット payload が変わりません。
 
-専用ロールもこのボードを使えます。4 つの機能ロール定義はいずれもツールを一覧に明記しています。この一覧は許可リストであり、載っていないツールはメインエージェントの設定にかかわらず子には見えないためです。唯一の書き手である executor が 3 つすべてを明記し（パスをクレームできるのはこのロールだけです）、researcher・reviewer・librarian は共有／読み取りの 2 つだけを明記するため、読み取り専用ロールが書き込み意思を表明することはありません。ボードが有効なときだけ子のツール面に現れ、両スイッチがオフなら子が見るものは以前とまったく同じです。
+専用ロールもこのボードを使えます。3 つの機能ロール定義はいずれもツールを一覧に明記しています。この一覧は許可リストであり、載っていないツールはメインエージェントの設定にかかわらず子には見えないためです。唯一の書き手である executor が 3 つすべてを明記し（パスをクレームできるのはこのロールだけです）、researcher・librarian は共有／読み取りの 2 つだけを明記するため、読み取り専用ロールが書き込み意思を表明することはありません。ボードが有効なときだけ子のツール面に現れ、両スイッチがオフなら子が見るものは以前とまったく同じです。
+
+## 🔒 サブエージェントの書き込み範囲（`writable_dirs`）
+
+`sessions_spawn(writable_dirs=[...])` は子エージェントの実行レコードにディレクトリの許可リストを固定します。すべての書き込み経路——`write_file`、`patch_file`（単一ファイルと複数ファイル patch）、そして `terminal`（`> `、`cp`、`mv`、`tee`）——は `session_id` で呼び出し元を解決し、ファイルシステムに触れる**前**にリスト外のターゲットを拒否して、親に範囲の緩和を求めるよう `ToolException` でエージェントに伝えます。読み取りは制限されず、OS サンドボックスが有効なときは依然として真の障壁です。これは `sandbox=False` でも機能するアプリケーション層の補完です。
+
+子孫は同じ集合またはその部分集合しか要求できず（`validate_writable_dirs`）、冗長な入れ子エントリは拒否されます。第一層が `project_root` 外のディレクトリを要求する場合は HITL を経由し（オペレータのいないターンは fail-closed）、範囲はモデルが偽装できるツール引数ではなく `session_id` で実行レコードから検索されます。失敗または強制終了した子エージェントも handoff を生成します。`build_fallback_handoff` が `writable_dirs` 制約を `failed_branches` に記録し、`build_continuation_task` が直前の子の `success_steps` / `failed_branches` を後継に渡すため、再探索しません。TaskFlow ステップはディスパッチ時に `allowed_paths` をこの範囲へマッピングします。
 
 ## ⚖️ 代替案と実測
 
@@ -236,7 +243,9 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 patch モード: `test_patch_parser.py`(ヘッダー、hunk、パス/上限の拒否)と `test_patch_file_patch_mode.py`(add/update/delete/move、複数 hunk、拒否時に無変更、部分コミット停止、UTF-16、フック)。
 
-`tests/agent/tools/file_tools/` が書き込み経路を固定します：`test_atomic_write.py`（原子性、シンボリックリンク拒否、二層 CAS、残留掃除）、`test_file_write_concurrency.py`（並行パッチ、破れ読みの不在）、`test_file_lock_cross_process.py`（実プロセス 2 つ、`kill -9` での解放）、`test_read_before_write.py`（ライセンスのマトリクス）、`tests/agent/middlewares/test_license_invalidation.py`（圧縮が捨てた読み取りのライセンスを破棄すること）。`tests/agent/tools/subagent/test_workspace_isolation.py` はダーティなベースライン、auto-init の拒否リスト、物化（リンク・コピー・未追跡ファイル）、外部パス免除、マージ CAS、衝突、シンボリックリンクのスキップ、インターフェース変更の報告、親ルート単位の直列化を固定します；`tests/agent/tools/code_intel/test_symbol_diff.py` はシンボル比較器（改名の対応付け、グループ規則、作成/削除、エラー経路）を固定します。
+書き込み範囲: `tests/agent/tools/subagent/test_writable_dirs.py` が部分集合/冗長の准入ゲート、`check_writable_dir` と terminal の `cp`/`mv`/リダイレクト/tee の傍受、プロンプト指令、フォールバック handoff / 継続契約を固定します。
+
+`tests/agent/tools/file_tools/` が書き込み経路を固定します：`test_atomic_write.py`（原子性、シンボリックリンク拒否、二層 CAS、残留掃除）、`test_file_write_concurrency.py`（並行パッチ、破れ読みの不在）、`test_file_lock_cross_process.py`（実プロセス 2 つ、`kill -9` での解放）、`test_read_before_write.py`（ライセンスのマトリクス、再起動後の永続化を含む）、`tests/agent/tools/pub_base/test_read_state.py`（SQLite upsert、遅延復元、追い出し、消去、古い行の走査）、`tests/agent/middlewares/test_license_invalidation.py`（圧縮が捨てた読み取りのライセンスを破棄すること）。`tests/agent/tools/subagent/test_workspace_isolation.py` はダーティなベースライン、auto-init の拒否リスト、物化（リンク・コピー・未追跡ファイル）、外部パス免除、マージ CAS、衝突、シンボリックリンクのスキップ、インターフェース変更の報告、親ルート単位の直列化を固定します；`tests/agent/tools/code_intel/test_symbol_diff.py` はシンボル比較器（改名の対応付け、グループ規則、作成/削除、エラー経路）を固定します。
 
 ## 🗺️ ファイルマップ
 
@@ -248,8 +257,11 @@ patch モード: `test_patch_parser.py`(ヘッダー、hunk、パス/上限の�
 | `agent/tools/file_tools/patch_apply.py` | プリフライト模擬 + 操作ごとのコミット(CAS、ロック、フック) |
 | `agent/tools/pub_base/path_lock.py` | プロセス内パス単位ロックのレジストリ |
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar、`file_write_lock`、`FileBusyError` |
-| `agent/tools/pub_base/read_state.py` | 読み取り先行ライセンスのレジストリ |
+| `agent/tools/pub_base/read_state.py` | 読み取り先行ライセンスのレジストリ、`registry.db` に永続化 |
 | `agent/tools/pub_base/shadow_git.py` | 共有 shadow store + プロジェクト別 ref、自動スナップショット、復元、履歴読み取り |
+| `agent/tools/pub_base/path_utils.py` | `writable_dirs` 範囲検索（`session_writable_dirs`）と書き込み前 `check_writable_dir` |
+| `agent/tools/subagent/spawn/validation.py` | `validate_writable_dirs` 部分集合/冗長の准入ゲート |
+| `agent/tools/subagent/spawn/handoff.py` | 失敗実行のフォールバック handoff + `build_continuation_task` |
 | `agent/tools/subagent/isolation/worktree.py` | ダーティなベースライン、auto-init と拒否リスト、worktree ライフサイクル |
 | `agent/tools/subagent/isolation/materialize.py` | 無視・未追跡パスの物化 |
 | `agent/tools/subagent/isolation/tree.py` | ワークスペースの worktree、マニフェスト、破棄 |

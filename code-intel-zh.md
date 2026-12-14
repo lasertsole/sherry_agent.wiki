@@ -81,7 +81,7 @@ child agent assembly (spawn/core.py)
 
 ## 🌳 第 1 层：Tree-sitter 符号索引
 
-索引由四个模块实现：`agent/tools/code_intel/extract.py`（纯字节 → 符号与调用点）、`agent/tools/code_intel/indexer.py`（SQLite 持久化与增量遍历）、`agent/tools/code_intel/query.py`（匹配与调用图查询）与 `agent/tools/code_intel/tools.py`（LangChain 封装）。
+索引由四个模块实现：`agent/tools/code_intel/extract.py`（纯字节 → 符号与调用点）、`agent/tools/code_intel/indexer.py`（SQLite 持久化与增量遍历）、`agent/tools/code_intel/query/`（匹配与调用图查询）与 `agent/tools/code_intel/tools.py`（LangChain 封装）。
 
 | 语法 | 语言键 | 扩展名 | 符号节点 |
 |------|--------|--------|----------|
@@ -221,7 +221,6 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 | `librarian` | 有 | 有 | 有 |
 | `general` | 有 | 有 | 有 |
 | `executor` | 有 | 有 | 有 |
-| `reviewer` | 无 | 无 | 有 |
 
 四个有资格的角色注入完全相同的工具，区别只在提示词。`CODE_INTEL_WRITE_ROLES`（`executor`、`general`）可以传 `dry_run=false` / `write=true` 应用重命名或格式化；`researcher` / `librarian` 被要求永不应用。写角色应直接做轻量检索，重调查仍交给 spawn 的 `researcher`。单跳 spawn allow-list 不变，因为 code-intel 是本地分析工具、不会 spawn 子代。
 
@@ -277,7 +276,7 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 - **ast-grep 首次使用需要下载二进制。** 预置路径受 60 秒超时约束，校验和不匹配时拒绝安装；离线或该平台没有资产时，工具改为返回安装提示。
 - **LSP 服务器很重。** 管理器限制最多 2 个并发、空闲 300 秒后回收，并淘汰最久未使用者；某种语言的首次请求要支付服务器启动成本，而服务器在窗口内没有任何发布时 `lsp_diagnostics` 可能返回 `timed_out`。
 - **本机的 LSP 覆盖不完整。** 只有 `python` 与 `typescript` 可被发现；`rust` 能解析但缺少工具链组件无法启动；其余七种语言需要安装。自动安装默认关闭，因此缺失服务器绝不会触发包管理器运行。
-- **关键词层是有预算的，成本随代码树走。** `search_files` 在 5 s 或 10 000 条匹配处停下并如实报告；限额是按调用的，所以扫描预算是仓库的属性（大 `logs/` 目录也算）而非查询的属性。librarian 的工具面是 `read_file` / `search_files` / `terminal` / `web_search` 加 code-intel 套件——外部仓库的关键词检索走结构化工具或 `terminal`（rg/grep）都行。
+- **关键词层是有预算的，成本随代码树走。** `search_files` 在 5 s 或 10 000 条匹配处停下并如实报告；限额是按调用的，所以扫描预算是仓库的属性（大 `logs/` 目录也算）而非查询的属性。librarian 的工具面是 `read_file` / `search_files` / `terminal` / `web` 加 code-intel 套件——外部仓库的关键词检索走结构化工具或 `terminal`（rg/grep）都行。
 - **写入按设计分两步。** `ast_grep_rewrite`、`lsp_rename` 与 `lsp_format` 只有在被明确要求时才写入；预览是安全默认，已应用的编辑仍会经过容器校验。
 
 ## 🗺️ 测试地图

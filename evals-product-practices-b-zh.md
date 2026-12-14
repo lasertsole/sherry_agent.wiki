@@ -6,13 +6,13 @@
 
 > 四项从评测框架观察（external-bench / DeepSWE）与产品实测失败模式提炼的 fail-open 加固实践。与 A 类不同，这些是可观测性 / 防护栏：都不改变任何既有门禁的决策路径，失败时都降级为 no-op。权威来源：每节列出的文件。
 
-## 1. PathGuard 拒绝计数（`agent/middlewares/path_guard/core.py`、`server/service/turn_runner.py`）
+## 1. PathGuard 拒绝计数（`agent/middlewares/path_guard/core.py`、`server/service/stream/turn_runner.py`）
 
 被拦截的工具调用会返回普通错误 `ToolMessage`，因此 agent 在 PathGuard 拒绝上循环时会产生数百次调用而用户看不到原因。PathGuard 现在在同步与异步拒绝分支都记录**每会话拒绝计数**（`record_denial` → `_PATH_DENIALS`）：次数 + 去重后的被拒路径。回合结束时 `on_turn_finished` 抽取计数（一次性）并推送一个瞬时 `system.notice` 卡片，标题为「PathGuard 拒绝了写/读操作」，含次数与最多五条路径。该通知复用既有会话内通知条，因此没有新增 socket 帧或 toast 处理器。会话销毁时调用 `clear_denials`，不留残留。决策路径不变：计数仅用于可观测性，空 session id 不计数，无内容时抽取返回 `None`。
 
 ## 2. 有 step 在飞时的 wait-only 指令（`agent/middlewares/todo_continuation/core.py`）
 
-计划续跑门禁过去在有 TaskFlow step 子进程仍在运行时仍说「继续处理下一个待办任务」——agent 可能在四个子进程还在飞时宣布完成。当 `_has_in_flight_steps(flows)` 为真（任一 step 为 `dispatched` 或 `ready`）时，门禁现在选择 `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]`：调用 `taskflow_step(action='wait_all')`，再 `resume` 已 settle 的 step，用 `taskflow_flow(action='finish')` 关闭流程，并且**在每一个子进程 settle 之前不得宣布完成或开启新工作**。没有 step 在飞时仍用普通续跑指令；blocked-only 仍适用于全阻塞形态（在飞与阻塞互斥）。状态块与 board footer 保留——指令只是收窄决策，不隐藏计划的其余部分。
+计划续跑门禁过去在有 TaskFlow step 子进程仍在运行时仍说「继续处理下一个待办任务」——agent 可能在四个子进程还在飞时宣布完成。当 `_has_in_flight_steps(flows)` 为真（任一 step 为 `dispatched` 或 `ready`）时，门禁现在选择 `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]`：调用 `taskflow(action='wait_all')`，再 `resume` 已 settle 的 step，用 `taskflow(action='finish')` 关闭流程，并且**在每一个子进程 settle 之前不得宣布完成或开启新工作**。没有 step 在飞时仍用普通续跑指令；blocked-only 仍适用于全阻塞形态（在飞与阻塞互斥）。状态块与 board footer 保留——指令只是收窄决策，不隐藏计划的其余部分。
 
 ## 3. 压缩时保留 reminder 快照（`agent/middlewares/reminder_catalog/dynamic.py`、`agent/middlewares/summarization/compression.py`）
 

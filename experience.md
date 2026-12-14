@@ -17,7 +17,7 @@ This document covers the experience system: **when** the agent extracts experien
 1. **Every extraction extends an existing store.** Activity lands in MEMORY.md / USER.md / FACTS.md, `skills/auto/`, or `registry.db`; the raw handoff tree is an audit file, not a model-facing knowledge store. No extraction path creates a parallel store.
 2. **Fail-open everywhere.** Every trigger logs its failure and swallows it. A broken todo store, an unreadable plan file, or a failed LLM call never blocks or breaks the main conversation turn.
 3. **Zero blocking on the turn path.** The post-compression todo fork and the compression-time reviews are fire-and-forget background tasks; the memory review and skill review run as detached sub-agents under the BACKGROUND_REVIEW lane and never block the model call.
-4. **Every extraction path needs tools.** Memory review, skill review and the todo fork are all `create_agent` forks because each writes through a tool (`memory`, `skill_manage`, `todowrite`); there is no standalone extraction call left.
+4. **Every extraction path needs tools.** Memory review, skill review and the todo fork are all `create_agent` forks because each writes through a tool (`memory`, `skill_manage`, `todo`); there is no standalone extraction call left.
 5. **Skill-only plan completion.** The plan-completion pass has no knowledge write and no FACTS write. Its durable output is a class-level skill change, or a judge-approved no-op.
 
 ## Trigger × Mechanism × Destination
@@ -26,7 +26,7 @@ This document covers the experience system: **when** the agent extracts experien
 |---|---|---|
 | Every compression | Memory review (`_execute_memory_review`): the DISCARDED slice, sent VERBATIM on the turn's own model configuration (`_build_session_model`) with the session's system prompt and tool face, so the request is a prefix-cache hit — `BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` folds it instead (recent 24 messages verbatim, older ones one truncated line each) | MEMORY.md / USER.md / FACTS.md via the `memory` tool |
 | The plan completes — every todo `completed` / `cancelled` at a turn boundary (NOT at compression) | Skill review (`_run_skill_review`): the completion hook (`PlanContinuationEnforcer` → `maybe_trigger_skill_review`) forks a dedicated agent on the AUXILIARY model with `_SKILL_REVIEW_PROMPT` and NO conversation history | `skills/auto/` (class-level skills + `<module>-notes`); a judge-approved no-op is allowed; the raw `handoff-tree.json` is written first for audit |
-| Post-compression (a cut actually discards messages) | Todo fork (`update_todos_from_compaction`): fire-and-forget background-review agent with `_COMPRESSION_TODO_PROMPT` | `registry.db` via a main-session-bound `todowrite` shim |
+| Post-compression (a cut actually discards messages) | Todo fork (`update_todos_from_compaction`): fire-and-forget background-review agent with `_COMPRESSION_TODO_PROMPT` | `registry.db` via a main-session-bound `todo` shim |
 | Deleting a MAIN session (before purge) | Session-end salvage (`salvage_session_memory`): snapshots the checkpoint transcript, captures the model/system prompt/tool face, computes the compression cutoff READ-ONLY, then runs two detached memory reviews — wave 1 over the would-be-compressed prefix, wave 2 over the preserved tail after reloading memory and rebuilding the prompt | MEMORY.md / USER.md / FACTS.md via the `memory` tool |
 
 ## Trigger Details
@@ -57,7 +57,7 @@ When `skill_review_enabled` is on, `_run_skill_review` is dispatched fire-and-fo
 1. `_build_plan_context` gathers the plan file (`plan_ref` state first, else the first todo carrying one), the todo list, this session's subagent runs (`result_text` truncated to 24 KB, `outcome`, task), and a bounded `feedback` block: the `skill_view` calls found in recent messages plus recent usage-sidecar entries (`loaded_skills`), and user-authored corrections from the recent turns (`user_corrections`). Internal carriers, system reminders and workspace notices are excluded. It returns `{}` when there is no todo list, which makes the caller skip the pass.
 2. Before the LLM, the raw merged handoff tree is written atomically to `handoff-tree.json` for audit. It is NOT a model-facing knowledge read path.
 3. The prompt `_SKILL_REVIEW_PROMPT` is rendered with the compact context and sent to a dedicated agent (`_create_skill_review_agent`: the AUXILIARY model at `temperature=0`) — with **no conversation at all**. Its tool face is bound explicitly to `skill_list` / `skill_view` / `skill_manage`; `knowledge` and `memory` are absent, so this pass cannot write knowledge or FACTS.
-4. The prompt maps evidence explicitly: `success_steps` -> procedure / verification steps, `failed_branches` -> pitfalls / `when_not_to_use`, `hard_constraints` -> guardrails, `locked_decisions` -> rationale, `user_corrections` -> body / `when_to_use`. It prefers a loaded skill, then an existing class-level umbrella, then a support file, and only then a new class-level skill. A no-op is allowed only with a concrete reason. On visibility it OMITS `scope` by default (visible to the main agent and subagents), writes `main_only` only when the procedure depends on main-agent-only capabilities (delegation orchestration such as `sessions_spawn` / `taskflow_*` / `todowrite`, `skill_manage`), and `subagent_only` only for a pure worker playbook — and the quality judge returns `scope_valid`, failing the attempt with feedback when the declared scope contradicts the body.
+4. The prompt maps evidence explicitly: `success_steps` -> procedure / verification steps, `failed_branches` -> pitfalls / `when_not_to_use`, `hard_constraints` -> guardrails, `locked_decisions` -> rationale, `user_corrections` -> body / `when_to_use`. It prefers a loaded skill, then an existing class-level umbrella, then a support file, and only then a new class-level skill. A no-op is allowed only with a concrete reason. On visibility it OMITS `scope` by default (visible to the main agent and subagents), writes `main_only` only when the procedure depends on main-agent-only capabilities (delegation orchestration such as `sessions_spawn` / `taskflow_*`, plus `skill_manage` (`todo` is `scope=both`)), and `subagent_only` only for a pure worker playbook — and the quality judge returns `scope_valid`, failing the attempt with feedback when the declared scope contradicts the body.
 
 Before the LLM work, a **task-level pre-check** (`_judge_task_generalizability`) screens the plan once: one short auxiliary call receives only the plan goal and the completed todo summaries (never the handoff evidence) and answers `{"should_extract": bool, "reason": str}`. A `false` verdict returns before the handoff tree and the review agent are built and stores the snapshot fingerprint as consumed — the same `skill_review_snapshot_hash` the success path writes — so the same plan never re-runs the pre-check. A malformed, unavailable or failed pre-check fails OPEN to extraction: the full review plus its quality judge still own skill-content quality, and the pre-check only decides whether the TASK class is worth reviewing at all.
 
@@ -83,7 +83,7 @@ At the same compression point, `_schedule_compression_todo_update` (`summarizati
 - the session has a non-empty todo list;
 - an event loop is running (the sync compression path skips, logging at debug level).
 
-`update_todos_from_compaction` runs a background-review agent with system prompt `_COMPRESSION_TODO_PROMPT` and exactly one tool: `_build_main_session_todowrite(session_id)`. The fork reconciles the current todo list against the discarded slice: it marks actually-finished items `completed`, abandoned or superseded items `cancelled`, adds evidenced new work as `pending`, and writes the COMPLETE list back in one `todowrite` call (full replacement, not a delta). If nothing changed it writes the list back unchanged.
+`update_todos_from_compaction` runs a background-review agent with system prompt `_COMPRESSION_TODO_PROMPT` and exactly one tool: `_build_main_session_todo(session_id)`. The fork reconciles the current todo list against the discarded slice: it marks actually-finished items `completed`, abandoned or superseded items `cancelled`, adds evidenced new work as `pending`, and writes the COMPLETE list back in one `todo` call (full replacement, not a delta). If nothing changed it writes the list back unchanged.
 
 The fork result messages are logged only. Nothing reaches the main graph or its checkpointer, and the derived session's middleware state is cleared in `finally`.
 
@@ -96,6 +96,19 @@ Before `purge_session` destroys a main session, `salvage_session_memory` snapsho
 - Both waves run under the BACKGROUND_REVIEW lane with per-wave derived session keys (`<session_id>::session-end-salvage:1|2`) and no checkpointer; the keys are cleared in `finally`. The `memory` tool's `background_review_memory` metadata is the execution gate, so the first wave can mirror the session tool face for cache-warm without being able to call `knowledge` or plan tools after the purge.
 - Every failure — snapshot, prompt rebuild, timeout, model error — is logged and swallowed. A process exit can abandon an unfinished background review; this is the accepted trade-off for immediate deletion. Config: `BACKGROUND_REVIEW_CONFIG["session_end_review_enabled"]` and `BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]` (per wave, default 120 s).
 
+## Read-only pip skills
+
+`scan_skills()` also discovers skills shipped inside installed Python packages:
+`pip_skill_dirs()` scans `site.getsitepackages()` and `getusersitepackages()` for
+`cli_anything/*/skills/SKILL.md`. They are never copied into `skills/`; entries
+carry `source: "pip"` and the virtual location `./skills/pip/<app>/SKILL.md`
+(category `third_party`), are active by default, and a same-name repo skill wins.
+`skill_view` reads the package path directly and returns the virtual `path`;
+`GET /skills/skills/pip/<app>/SKILL.md` resolves the same virtual location with
+app/rest traversal checks. `SHERRY_PIP_SKILLS=0` disables the scan. A newly
+installed package enters the index after the next snapshot rebuild (boot or any
+skill write). Tests: `tests/skills/test_pip_skills.py`.
+
 ## Curator (Skill Curation)
 
 **Frontmatter contract (the index IS the trigger).** `<available_skills>` renders only a skill's frontmatter — the body is read after loading — so those fields are the routing signal: `description` (capability summary), `when_to_use` (**required** on every skill these paths create or patch: the specific scenarios / user intents that should load it) and `when_not_to_use` (optional: exclusions and alternatives). An optional `roles: [...]` list narrows a skill to specific subagent functional roles (omitting it keeps the skill visible to every role; the main agent and the identity GENERAL role skip the check). The loader renders both extra tags with CJK-aware token budgets (60 / 50 / 50 tokens) and XML-escapes them; the client's skill tooltip shows the same three fields. The curator adds a second, narrower level: the umbrella's frontmatter covers the whole skill, and every `##` sub-capability section opens with its own `**When to use:**` line (plus `**When NOT to use:**` when there is a genuine exclusion), so the model can pick the right section after `skill_view`. Its deterministic fallback writes the same shape, extracting the conditions from the merge reasons.
@@ -107,7 +120,7 @@ The Curator (`context_engine/curator/`) is the background maintenance pass that 
 **When it runs.** A review executes only when both gates pass:
 
 - `should_run_now()` — enabled, not paused, and `last_run_at` older than the effective interval (`context_engine/curator/transitions.py:21-39`). The effective interval is `curator.interval_hours`, default 168 h / 7 days (`config/sherry_settings.py:43`), overridable from the client to 1–5 days via `auto_interval_days` in `.curator_state` (`context_engine/curator/config.py:97-107`);
-- the agent has been idle for at least `curator.min_idle_hours`, default 2 (`context_engine/curator/orchestrator.py:108-115`). Every user turn resets that idle timer (`server/service/messages.py:190`).
+- the agent has been idle for at least `curator.min_idle_hours`, default 2 (`context_engine/curator/orchestrator.py:108-115`). Every user turn resets that idle timer (`server/service/stream/messages.py:190`).
 
 The UI can force a run through `POST /curator/run`, which calls `run_curator_review()` in a worker thread (`server/trigger/http/curator.py:129-160`). The archive is exposed beside it: `POST /curator/restore` (body `{"name": "<skill>"}` → `{success, message}`; HTTP 400 for unknown, bundled/hub-shadowed, or occupied names) and `GET /curator/archived` (`{success, archived, count}`), both backed by the curator-layer `restore_skill()` / `list_archived()` (`server/trigger/http/curator.py:163-204`).
 
@@ -126,11 +139,11 @@ The UI can force a run through `POST /curator/run`, which calls `run_curator_rev
 | Background-review metadata allowlist (`metadata["background_review"]`, `_BackgroundReviewLimitTool` default) | The memory review may only call tools tagged for a background review. Every other main tool returns an error `ToolMessage` instead of executing. |
 | Skill-review tool face | The plan-completion skill review binds only `skill_list` / `skill_view` / `skill_manage`; knowledge and memory are absent by construction. |
 | Skill-review rollback | Every attempt snapshots `skills/auto`; a rejected judge verdict restores that snapshot before the retry. |
-| Compression metadata allowlist (`metadata["todo_update"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`) | The compression fork admits exactly the metadata-marked `todowrite` shim. |
+| Compression metadata allowlist (`metadata["todo_update"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`) | The compression fork admits exactly the metadata-marked `todo` shim. |
 | Derived session key `<id>::compression-todo` | The compression fork's `IterationBudget` / `ToolGuardrails` / `ToolCallNormalize` state keys cannot collide with the main session, which is mid `awrap_model_call` while the fork runs. Only `compression_todo_update_lock` is deliberately written on the main session, as the cross-path re-entrancy coordinator. |
 | Derived session keys `<id>::session-end-salvage:1|2` | The deletion waves run after the session's registers are cleared; their engine state lives under per-wave keys and is cleared in `finally`, so the review cannot resurrect the deleted session's state. |
 | `background_review_memory` execution gate (`metadata["background_review_memory"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="background_review_memory")`) | Session-end wave 1 can mirror the session tool face for cache-warm while only the `memory` tool is executable; knowledge and plan tools are retired after deletion. |
-| Main-session-bound `todowrite` shim | The fork graph runs under the derived key, so the state-injected real `todowrite` would resolve the wrong session. The shim reuses the real tool's `args_schema` and `description` verbatim (zero schema drift), drops the injected `session_id`, and binds the main session id captured at build time. |
+| Main-session-bound `todo` shim | The fork graph runs under the derived key, so the state-injected real `todo` would resolve the wrong session. The shim reuses the real tool's `args_schema` and `description` verbatim (zero schema drift), drops the injected `session_id`, and binds the main session id captured at build time. |
 | Read-only forks, no checkpointer | Every background-review / skill-review fork's result messages are logged and discarded. The forks have no checkpointer, so they cannot write the main graph's state. |
 | Per-session re-entrancy locks | `background_review_memory_lock`, `skill_review_lock` and `compression_todo_update_lock` prevent overlapping runs of the same extraction path. While a review lock is held, the compression scheduler skips dispatch entirely (nothing is queued). |
 | Fail-open boundaries | Every path wraps its work in `try/except`, logs, and returns. No extraction failure propagates into a turn, a compression, or another extraction. |
@@ -186,7 +199,7 @@ uv run pytest \
 ```
 
 - `test_session_end_review.py`: the deletion snapshot, the read-only compression split, wave 1 → prompt rebuild → wave 2 ordering, cutoff/empty/switch/duplicate/failure branches, derived-state cleanup, and both waves reaching MEMORY.md/USER.md.
-- `test_compression_todo_update.py`: trigger gating, fire-and-forget scheduling, re-entrancy lock, fail-open release, prompt content, the `todo_update` metadata gate, and full-fork isolation (derived key, main-session `todowrite` shim, no checkpointer / message leakage).
+- `test_compression_todo_update.py`: trigger gating, fire-and-forget scheduling, re-entrancy lock, fail-open release, prompt content, the `todo_update` metadata gate, and full-fork isolation (derived key, main-session `todo` shim, no checkpointer / message leakage).
 - `test_compression_background_reviews.py`: compression-time dispatch (the memory review fires from the compact seam; a no-cut compaction dispatches nothing). `test_memory_review_digest.py` pins the discarded-slice wiring, the cache-warm model rebuild (descriptor fields, env-default fallback, session tool face) and the fold under ``memory_review_mode="digest"``. Persistence assertions live in `tests/agent/middlewares/message_persistence/`.
 - `test_compression_cooldown_persist.py`: cooldown survival across restarts.
 - `test_skill_review_trigger.py`: the `_detect_todo_all_complete` branches, the per-compression memory-review dispatch and lock semantics of `schedule_memory_review`, and `_build_plan_context`.
@@ -207,7 +220,7 @@ The suite checks `knowledge_retired`, `skills_created`, `ai_judge_skill_review`,
 
 ## Known Boundaries
 
-- **The compression fork is not given `todoread`.** Only the `todo_update`-marked `todowrite` shim is admitted; the fork receives the current list in its prompt, and `todoread` is intentionally left untagged (`agent/tools/todolist/tools/__init__.py`).
+- **The compression fork is not given `todo`.** Only the `todo_update`-marked `todo` shim is admitted; the fork receives the current list in its prompt, and `todo` is intentionally left untagged (`agent/tools/todolist/tools/__init__.py`).
 - **FACTS.md is a single-file memory.** It shares the MEMORY.md / USER.md machinery (one file, `§`-delimited entries, atomic rename writes, per-file char cap) and is injected into every system prompt; it is not a tiered or classified store, and the oldest entries roll off when the cap is exceeded.
 - **The cooldown suppresses proactive compression only.** `compaction_cooldown_rounds` (3) blocks T1 / T2 / T3 compaction after an actual compression; the T4 / T5 provider-error recovery bypasses the cooldown, the per-turn attempt cap, and the other anti-thrash gates by construction.
 

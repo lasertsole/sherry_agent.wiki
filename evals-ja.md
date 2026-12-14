@@ -23,7 +23,7 @@
 | [VisualWebArena](https://github.com/lasertsole/sherry_agent/blob/dev/evals/visualwebarena/README.md) | WebArena + ビジョン差分(JS-evaluate 有効、vision-model 証跡を報告) | `evals/visualwebarena/suite.py` |
 | [OSWorld](https://github.com/lasertsole/sherry_agent/blob/dev/evals/osworld/README.md) | Ubuntu タスクコンテナ、TERMINAL-FIRST(計画どおり VNC は降級)。vm_* 状態評価をネイティブ判定 | `evals/osworld/suite.py` |
 
-共有基盤は `evals/shared/`: データセット解決、バッチ+再開、統一レポート(計画の token/文脈命中率/code-intel サマリ付き)、compose を含むコンテナのライフサイクル、2 つのレポートアナライザ(`context_analyzer`、`code_intel_tracker`)。これらは製品層 `pub.func.session_report` アナライザの薄いアダプタで、アルゴリズムは共有しつつ eval 側のレポート形式は維持します。token の集計は製品の `session_tokens()` に委譲し、追跡コードの重複はありません。全スイートは契約としてデータオプション：データセット・コンテナ実行環境・キーの欠落は大声で SKIP(exit 3)、黙通過はしません。
+共有基盤は `evals/shared/`: データセット解決、バッチ+再開、統一レポート(計画の token/文脈命中率/code-intel サマリ付き)、compose を含むコンテナのライフサイクル、2 つのレポートアナライザ(`context_analyzer`、`code_intel_tracker`)。これらは製品層 `pub.func.session_report` アナライザの薄いアダプタで、アルゴリズムは共有しつつ eval 側のレポート形式は維持します。token の集計は製品の `session_tokens()` に委譲し、追跡コードの重複はありません。`runtime_trace.py` はエージェント別の内訳を追加します：DeepSWE ローカルワーカーが各エージェントの token 入出力、キャッシュ読み書き、反復回数、コスト、ツール頻度、圧縮、傍受、ガードレール判定を収集し `report.json["runtime_trace"]`（メイン、全子孫エージェント、集計）に書き込みます。読み取りはすべて fail-open です。全スイートは契約としてデータオプション：データセット・コンテナ実行環境・キーの欠落は大声で SKIP(exit 3)、黙通過はしません。
 | コーディング能力 | 自作のコーディング課題と同梱プロンプト arm | `evals/coding_capability/` |
 | 外部ベンチ | ブリッジされたコーディングベンチと harness アダプタ | `evals/` |
 
@@ -37,8 +37,9 @@
   delegation-pressure）、モデル、git revision、正確なコマンドを記録する。
 - クリーンな diff も判定の一部：`tests/` 配下の変更や PASS_TO_PASS の破壊は、
   対象テストが通っても成功ではない。
-- メイン session だけの token/cost はその旨を明記する。子 session の使用量は
-  現在すべてのレポートで集計されているわけではない。
+- メイン session だけの token/cost はその旨を明記する。`runtime_trace` を含む
+  レポートでは子 session をエージェント別に分け、`aggregate` ブロックがそれらを
+  合計してキャッシュ命中率を示します。
 
 ## 実行
 
@@ -57,6 +58,12 @@ SHERRY_EVAL_CONTAINER_BIN=podman uv run --no-sync python evals/deepswe/suite.py 
 死んだプロキシがあると benchmark 自身の localhost テストが落ちます）、verifier は
 `--network none` でビルドします（WSL2 には nftables がなく、ビルド時の bridge を作れません）。
 
+`SHERRY_EVAL_SLIM_PROMPT=true` はセッションのバインド時に（`StateKey.WORKSPACE_SKIP_SKILLS`
+経由で）キャッシュ済みシステムプロンプトからスキル索引と `## Skill References` ブロックを
+外します。ベンチマークのタスクが使わないスキル説明の分を払わずに済み、ペルソナとファイル
+参照ブロックは残ります。読み取りはバインド時の一度だけで、読み取り失敗時はスキル索引を
+残します（fail-open）。製品側の挙動には影響しません。
+
 各実行は `evals/results/deepswe/<run_id>/` に `eval_report.json` とタスクごとの diff を
 書き出します。ディレクトリは gitignore され、この wiki には安定した結論だけを残します。
 
@@ -66,19 +73,19 @@ DeepSWE は実際のメインエージェントを動かすため、harness は�
 **検証**します。プロンプトを信じるだけではありません。
 
 - **オーケストレーションゲート** — ファイル編集や子エージェントの spawn の前に、
-  `todowrite` と TaskFlow の flow 1 つ（`taskflow_flow` の `action="plan"`）が必要です。
+  `todo` と TaskFlow の flow 1 つ（`taskflow` の `action="plan"`）が必要です。
   満たさない場合、変更系ツールはルールを返します。カウンタは**セッションごと**に分かれます
   （1 つの suite が同一プロセスで全タスクを実行するため）。セッションは**グラフの state** から
   解決します：製品は `input={"session_id": …}` でグラフを呼び、`runtime.context` は空のまま、
   `thread_id` はチェックポインタ用の整数ハッシュで session id ではありません。前のタスクの
-  計画が次のタスクを解錠することはなく、読み取り専用の `todoread` は計画と見なしません。子エージェントは集計
-  のみでゲート対象外です（`todowrite`/`taskflow_flow` を持たないため）。使用量はツール別に
+  計画が次のタスクを解錠することはなく、読み取り専用の `todo` は計画と見なしません。子エージェントは集計
+  のみでゲート対象外です（セッションローカルな `todo` を持つことはありますが、`taskflow` は持たないため）。使用量はツール別に
   集計され、`orchestration_compliant`（およびタスクごとの `orchestration_gate`）として
   報告されます。
 - **受け入れチェックリスト** — タスク文の判定可能な条項（*must* / *raise* / *reject* /
   *only* / *charset* などの規範語）を番号付きチェックリストにしてプロンプトへ入れ、
-  ゲートが各 `sessions_spawn(functional_role="reviewer")` のタスクにも追記します。
-  これにより検証は計画への同意ではなく、条項ごとの PASS/FAIL になります。
+  ゲートが各子エージェントの `sessions_spawn` タスクにも追記します。
+  これにより子エージェントは計画への同意ではなく、条項ごとの PASS/FAIL で応答します。
 - **プラン継続** — 本番の自動ターントリガはサーバーの hook なので、harness が自ら
   駆動します。各ターン後にサンドボックスのプラン registry を**このセッションに限定して**
   読み（registry は 1 回の run の全タスクで共有されるため、スコープなしの読み取りでは
@@ -117,7 +124,7 @@ DeepSWE は実際のメインエージェントを動かすため、harness は�
 （`20261122_044351` … `20261122_191618`）で測定した。「最良」はそのタスクの
 最も良い実行であり、`F2P` は benchmark の fail-to-pass 集合、`P2P` は緑を
 保たねばならない pass-to-pass 回帰集合、編排（オーケストレーション）は
-`todowrite` と TaskFlow の flow の両方を使ったことを示す。
+`todo` と TaskFlow の flow の両方を使ったことを示す。
 
 | # | タスク | 言語 | 最良 F2P | P2P | 実時間 | 編排 |
 |---|---|---|---|---|---|---|

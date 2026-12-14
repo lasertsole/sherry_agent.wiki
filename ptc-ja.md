@@ -6,7 +6,7 @@
 
 > 本稿は[サブエージェント設計ページ](subagent-ja)（`execute_code` を executor 専用にする二軸ロールモデル）、[サブエージェントシステム README](https://github.com/lasertsole/sherry_agent/blob/dev/agent/tools/subagent/README.ja.md)（ロール表に本ツールを載せるランタイムと API のリファレンス）、そして[ツールサンドボックスページ](sandbox-ja)（`terminal`、`python_repl`、PTC の `execute_code` が解決する隔離スタック）の設計レイヤの姉妹編です。本ページは、PTC とは何か、スクリプトがなぜ別プロセスで実行されるのか、どのように実ツールへ到達するのか、この封じ込めが実際に何を保証するのか、そしてどこで OS サンドボックスより正直に弱いのかを記録します。
 
-事実の出典：`agent/tools/ptc/**`、`config/features/agent_side/ptc.py`、`config/features/agent_side/tools_timeouts.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py`、`agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`tests/agent/tools/ptc/**`。以下の記述はすべてこのコードに対して検証済みです。
+事実の出典：`agent/tools/ptc/**`、`agent/middlewares/summarization/ptc_todo_synthesis.py`、`config/features/agent_side/ptc.py`、`config/features/agent_side/tools_timeouts.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py`、`agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`tests/agent/tools/ptc/**`、`tests/agent/middlewares/test_ptc_todo_synthesis.py`。以下の記述はすべてこのコードに対して検証済みです。
 
 ## 目次
 
@@ -58,7 +58,7 @@ executor child agent
 
 **ツールオブジェクトではなくブリッジ。** 実ツールは非同期 `BaseTool` であり、親のイベントループ、プロバイダ設定、状態解決のためのセッションを必要とします——使い捨てインタプリタに置くべきものの正反対です。生成スタブは引数をソケットで送るだけにし、親は各リクエストを `asyncio.run_coroutine_threadsafe` で自分のループへディスパッチするため、ブロックする子が親の非同期処理を止めることはありません。
 
-**`python_repl` との分業。** 両サーフェスはミラーされた制限付き builtins 集合と同じ `scrub_env` でモデル作成の Python を実行し、どちらも子の開始ディレクトリをセッションのプロジェクトディレクトリから解決します（未バインド時のみ `ROOT_DIR` にフォールバック）。形は異なります。`python_repl` は 30 秒予算でツールアクセスのない 1 スニペットを実行し、`execute_code` はより長いスクリプト（120 秒予算）を実行して最大 50 回の実ツール呼び出しを同期的に行えます。この追加の到達範囲こそが PTC を executor 専用にし、プロセスグループ、RPC ブリッジ、呼び出し予算、インポート許可リストを加える理由です。executor ロールは `python_repl` を保持したままで、PTC は置き換えではなく追加です。両者は同じ OS ネイティブサンドボックスバックエンドも解決します：PTC の子 argv は `sandbox=True` の `python_repl` 呼び出しとまったく同じように包まれ（[ツールサンドボックスページ](sandbox-ja)参照）、`auto` の降格と `required` の拒否の意味論は[制限](#-制限)に記します。
+**`python_repl` との分業。** 両サーフェスはミラーされた制限付き builtins 集合と同じ `scrub_env` でモデル作成の Python を実行し、どちらも子の開始ディレクトリをセッションのプロジェクトディレクトリから解決します（未バインド時のみ `ROOT_DIR` にフォールバック）。形は異なります。`python_repl` は terminal の既定の制限時間（120 秒、ツールアクセスなし）で 1 スニペットを実行し、`execute_code` は自前の 120 秒予算でより長いスクリプトを実行して最大 50 回の実ツール呼び出しを同期的に行えます。この追加の到達範囲こそが PTC を executor 専用にし、プロセスグループ、RPC ブリッジ、呼び出し予算、インポート許可リストを加える理由です。executor ロールは `python_repl` を保持したままで、PTC は置き換えではなく追加です。両者は同じ OS ネイティブサンドボックスバックエンドも解決します：PTC の子 argv は `sandbox=True` の `python_repl` 呼び出しとまったく同じように包まれ（[ツールサンドボックスページ](sandbox-ja)参照）、`auto` の降格と `required` の拒否の意味論は[制限](#-制限)に記します。
 
 **ツール面のゲートは一つの名前付き集合。** `PTC_ROLES`——`agent/tools/subagent/types/functional_role.py` にある `executor` を含む唯一の集合——を、注入点（`spawn/core.py`、ロールの allow/deny ポリシーの後）とプロンプトビルダー（`spawn/system_prompt.py`、PTC ガイダンス節 1 つ）の両方が読みます。したがってツール面とそのプロンプト節は乖離できず、executor のロール定義ファイルは PTC 固有の配線を持ちません。
 
@@ -66,7 +66,7 @@ executor child agent
 
 ## 🔌 プロトコルと成果物
 
-7 つのモジュールがそれぞれ 1 つの責務を担います：
+8 つのモジュールがそれぞれ 1 つの責務を担います：
 
 | 成果物 | 責務 |
 |--------|------|
@@ -77,6 +77,7 @@ executor child agent
 | `builtins.py` | 子の縮小 builtin 名前空間とインポート許可リストを所有し、両方をラッパースクリプトへ描画します |
 | `scripts.py` | skill のトップレベル `scripts/` で `ptc__<plan_key>__<step_id>.py` を解決。曖昧・逸脱・サイズ超過は fail-open |
 | `compiler.py` | 1 step の検証済み証拠をリプレイソースへ変換。静的な import/構文検証のみで実行しない |
+| `ptc_todo_synthesis.py` | standalone todolist に子エージェント handoff がない場合、main agent の trajectory から `success_steps` を合成。`todo` 結果を diff し todo ウィンドウでツールを分ける |
 
 ワイヤプロトコルは双方向とも 1 行 1 JSON オブジェクトです：
 
@@ -122,6 +123,12 @@ TaskFlow step spawn
 
 **既知の制限。** executor 専用で、PTC のロール境界を広げません。MVP は step 再試行をまたぐ journal を持たず、再 spawn で副作用が繰り返される可能性があります。plan/コード変更後にスクリプトが古くなる可能性があり、観測スイッチはそれを先に測るためのものです。PTC はツール呼び出しレベルのプリフィルを担当し、LDW が step レベルの journal リプレイを担当します。
 
+### standalone todolist の合成
+
+計画が `todo` だけを使い、子エージェント handoff が存在しない場合、`_compile_ptc_scripts` は `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)` にフォールバックします。main agent の trajectory を読み、連続する `todo` 結果を比較します（読み戻された todo リストには安定した `todo_id` があり、末尾の fan-out リマインダーも無視できます）。各 todo の `in_progress` から `done` / `completed` までの非 `todo` ツールをその todo のウィンドウに分け、各ツールを `step_id=todo-<id>`、`step` = todo 内容、`flow_id=""` の `success_step` として変更のない `compile_step_script` へ渡します。
+
+これはコンパイルのみです。standalone todolist は子を spawn しないため、その場で PTC prefill は走りません。スクリプトは PTC 名前空間（`ptc__<plan_key>__todo-<id>.py`）に書き込まれ、その step が後で同じ `step_id` の TaskFlow step になれば命中します。`flow_id` 付き todo は無視されます。解析は fail-open で、trajectory が読めないか payload が非標準ならスクリプトは書き込まれません。
+
 ## 🔒 セキュリティモデル
 
 以下の制御は能力の削減であり、OS 境界ではありません——正直な位置づけは[制限](#-制限)に記します。
@@ -146,7 +153,7 @@ TaskFlow step spawn
 | `ptc_max_tool_calls` | 50 | 1 スクリプトが予算エラーまでにディスパッチできるツール呼び出し数 |
 | `ptc_max_stdout_bytes` | 50000 | 切り詰め前に子から保持する stdout バイト数 |
 | `ptc_max_stderr_bytes` | 10000 | 切り詰め前に子から保持する stderr バイト数 |
-| `ptc_allowed_tools` | `read_file`、`write_file`、`patch_file`、`terminal`、`search_files`、`web_search` | 子の利用可能ツールと積を取る許可リスト |
+| `ptc_allowed_tools` | `read_file`、`write_file`、`patch_file`、`terminal`、`search_files`、`web` | 子の利用可能ツールと積を取る許可リスト |
 | `ptc_prefill_enabled` | `False` | skill review のスクリプトコンパイルと spawn 側 PTC プリフィルを有効化。観測期間は off |
 | `extraction.flow_extraction_enabled`（プリセットキャラクター → 詳細） | `True` | ユーザー向けフロー再利用スイッチ。コンパイル側（PTC + LDW）をグローバルに制御し、セッションでは読み取り専用。既存スクリプトの再生は制限しません |
 | `ptc_script_max_bytes` | `20480` | skill `scripts/` から読むスクリプトの上限 |
@@ -193,7 +200,8 @@ TaskFlow step spawn
 | リプレイ calls_log：成功、例外、エラー結果、予算失敗、JSON-safe プレビュー | `tests/agent/tools/ptc/test_calls_log.py` |
 | リプレイ検索：一意/なし/曖昧/ネスト/symlink/不正/サイズ超過 | `tests/agent/tools/ptc/test_replay_scripts.py` |
 | リプレイコンパイル：JSON 契約、静的検証、再試行 | `tests/agent/tools/ptc/test_compiler.py` |
-| skill-review コンパイル引き渡し：owning skill、skip、無効フラグ | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| skill-review コンパイル引き渡し：owning skill、skip、無効フラグ、trajectory フォールバック | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| PTC todo 合成：trajectory ウィンドウ、LIFO 帰属、不正/読込失敗の fail-open | `tests/agent/middlewares/test_ptc_todo_synthesis.py` |
 | spawn プリフィル：executor gate、成功スキップ、schema miss、React 進捗 | `tests/agent/tools/subagent/test_ptc_prefill.py` |
 | 密閉リプレイ E2E：skill スクリプトが実 PTC 子プロセス + prefill で走る | `tests/full/test_ptc_replay_e2e.py` |
 | 実 LLM エンドツーエンド：executor 子が `execute_code` を選び RPC 経由でファイルを読む | `tests/agent/tools/subagent/test_ptc_executor_e2e.py` |

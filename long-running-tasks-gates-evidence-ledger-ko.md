@@ -39,7 +39,7 @@ terminal / python_repl 이 명령을 실행
 
 **크로스 세션 전파.** 파일 쓰기는 먼저 writer 자신의 세션을 마크합니다. `EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`가 true이면 `EvidenceLedger.mark_stale_for_path_all_sessions()`가 다른 세션의 evidence 행 중 `modified_files`가 편집 경로를 포함하는 것(정확값 또는 디렉터리 접두사) 또는 command가 경로 토큰으로 지목하는 것(`shlex` 단어, 레거시 행 포함)을 찾아, 영향을 받는 각 세션 아래에 `scope="cross_session"` stale 행을 하나씩 추가합니다. 순수 부분 문자열은 일치하지 않으므로 `a.py`가 `bla.py`를 stale로 만들지 않습니다. `source_session`은 writer를 기록하고, `max_sessions_scan`은 스캔 수를 제한하며, `exclude_self`는 이미 개별 마크된 writer를 건너뜁니다. 읽기 측 도출은 변경할 필요가 없습니다 — 브로드캐스트 행이 영향을 받는 세션 자신의 행 순서에 들어가기 때문입니다.
 
-**Finish 시 재검증.** `taskflow_flow(action="finish")`의 Gate C는 먼저 `regression_gate.reverify_flow_evidence()`를 호출합니다: flow 각 세션의 passed 명령을 중복 제거해 한 번씩 재실행하며(allowlist 실행 파일, 셸 없음, `max_reverify_commands` 및 명령별 타임아웃), 작업 디렉터리는 flow의 프로젝트 루트입니다. 성공하면 stale/broken이었던 명령에 `unmark`를 추가하고, 실패하면 `broken`을 추가합니다. 이 경로는 변경된 소스 파일을 stale 행이 지목하지 않아도 A의 테스트 명령을 다시 실행하므로 크로스 파일 import 파괴를 잡을 수 있는 유일한 경로입니다. 단계는 `file_deps`를 선언할 수 있으며, 다른 단계의 쓰기가 그중 하나에 닿으면 `prioritized_sessions()`가 해당 단계의 명령을 `max_reverify_commands` 상한 앞으로 옮깁니다(`file_deps_mode="prioritize"`, 기본). 선택형 `file_deps_mode="filter"`는 선언이 적중한 세션만 재실행합니다 — 더 저렴하지만 선언되지 않은 단계의 파괴를 놓칠 수 있습니다.
+**Finish 시 재검증.** `taskflow(action="finish")`의 evidence_reconciliation는 먼저 `regression_gate.reverify_flow_evidence()`를 호출합니다: flow 각 세션의 passed 명령을 중복 제거해 한 번씩 재실행하며(allowlist 실행 파일, 셸 없음, `max_reverify_commands` 및 명령별 타임아웃), 작업 디렉터리는 flow의 프로젝트 루트입니다. 성공하면 stale/broken이었던 명령에 `unmark`를 추가하고, 실패하면 `broken`을 추가합니다. 이 경로는 변경된 소스 파일을 stale 행이 지목하지 않아도 A의 테스트 명령을 다시 실행하므로 크로스 파일 import 파괴를 잡을 수 있는 유일한 경로입니다. 단계는 `file_deps`를 선언할 수 있으며, 다른 단계의 쓰기가 그중 하나에 닿으면 `prioritized_sessions()`가 해당 단계의 명령을 `max_reverify_commands` 상한 앞으로 옮깁니다(`file_deps_mode="prioritize"`, 기본). 선택형 `file_deps_mode="filter"`는 선언이 적중한 세션만 재실행합니다 — 더 저렴하지만 선언되지 않은 단계의 파괴를 놓칠 수 있습니다.
 
 **검증기 허용 목록은 설정 가능합니다.** 재실행되는 것은 첫 프로세스가 알려진 테스트/lint/빌드/타입 검사 도구인 명령뿐이며, 그 집합은 코드 기본값 + `sherry.jsonc`의 `regression_gate_allowed_executables`입니다(`yolo_deny_paths`와 같은 list-setting 패턴: 기본값은 소비자가 소유하고 사용자 항목은 호출 시 병합되므로, 편집은 재시작 없이 다음 재실행부터 적용됩니다). gradle / maven / dotnet / rspec / swift 사용자는 **실행 파일 이름**만 추가하면 되고 코드는 건드리지 않습니다. 셸 메타 문자 거부, 명령 상한, 명령별 타임아웃은 그대로이며 이 목록을 읽는 것은 이 재검증 게이트뿐입니다——서브에이전트가 **기록**할 수 있는 명령은 별개의 면입니다. 시스템 설정 → 앱 설정 패널이 `GET|PUT /sherry-config/list/regression_gate_allowed_executables`로 편집하며, 이 엔드포인트는 등록된 list 키만 허용하고 각 항목을 검증합니다(소문자, 셸 메타 문자 없음, 길이 상한). 내장 기본값은 여기서 삭제할 수 없습니다.
 
@@ -208,9 +208,9 @@ def derive_evidence_state(records, index):
 
 ## 컨슈머 — 3개의 게이팅 레벨
 
-### 레벨 1: 스텝별(TaskFlow step judge)
+### 레벨 1: 스텝별(CompletionJudge——이 원장을 읽지 않음)
 
-`taskflow_step(action="resume")`이 acceptance criteria를 가진 스텝을 디스패치할 때, `judge_step_result()`에 `evidence_summary=collect_evidence_summary(session_key=step.child_session_key)`를 전달합니다. step judge의 프롬프트에는 `## Verification Evidence` 섹션이 포함되어 요약(또는 `"(none recorded)"`)이 표시됩니다. judge는 이를 사용하여 PASS / RETRY / BLOCK을 결정합니다.
+폐지된 step judge는 더 이상 증거 원장을 읽지 않습니다. CompletionJudge가 통합 완료 게이트입니다: 이 원장을 소비하는 대신 `evidence_collector.py::verify_step_evidence`를 통해 결정적 handoff 사실 확인(선언 파일, 데이터 출처 선언, `failed_branches` 도구 인자 증거, `expected_evidence_chain` 커버리지, `allowed_paths` 경계(`project_root` 외부 terminal 쓰기 참고 정보 포함))을 수행하며, 하드 모순이면 LLM 없이 `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 스텝에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다(`done` 통과, `failed`는 `COMPLETION_JUDGE["max_retries"]`까지 재시도, 누락 / `continue` / `drifted`는 `on_judge_error` 따름). 이 원장은 아래 Gate C의 `evidence_reconciliation` 결정적 입력으로 남습니다——레벨 3 참조.
 
 ### 레벨 2: 서브에이전트별(completion judge + drain gate)
 
@@ -218,24 +218,26 @@ def derive_evidence_state(records, index):
 - **Completion judge 프롬프트:** 스킵되지 않으면, `judge_completion()`이 프롬프트에서 에비던스 요약을 받습니다.
 - **Drain gate:** `SubagentCompletionDrainMiddleware`(부모 측 `before_model`)가 서브에이전트 완료 메시지를 드레인할 때 에비던스를 확인. 에비던스 없음 또는 `FAIL` → `[GATE] Completion blocked: verification evidence missing or failing` 차단 메시지를 주입.
 
-### 레벨 3: 플로별(taskflow_flow(action="finish") Gate C)
+### 레벨 3: 플로별(taskflow(action="finish") evidence_reconciliation)
 
-TaskFlow가 DONE으로 전환되기 전, Gate C는 `flow_id`만으로 그 플로의 행을 읽습니다. 스텝 자식은 spawn 시 스탬프되고, finish 호출 중에는 creator가 스탬프되었다가 종료 시 복원되며, stale / broken / unmark 이벤트는 대상 세션의 flow 컨텍스트에서 자동 스탬프됩니다. flow 범위 읽기가 비어 있으면(재시작으로 인메모리 flow 스탬프가 지워진 경우 등) Gate C는 해당 플로 자신의 세션(스텝 자식 + creator)으로 폴백하며 세션 전체로 넓히지 않습니다. 그 행들도 비어 있을 때만 통과합니다:
+TaskFlow가 DONE으로 전환되기 전, evidence_reconciliation는 `flow_id`만으로 그 플로의 행을 읽습니다. 스텝 자식은 spawn 시 스탬프되고, finish 호출 중에는 creator가 스탬프되었다가 종료 시 복원되며, stale / broken / unmark 이벤트는 대상 세션의 flow 컨텍스트에서 자동 스탬프됩니다. flow 범위 읽기가 비어 있으면(재시작으로 인메모리 flow 스탬프가 지워진 경우 등) evidence_reconciliation는 해당 플로 자신의 세션(스텝 자식 + creator)으로 폴백하며 세션 전체로 넓히지 않습니다. 그 행들도 비어 있을 때만 통과합니다:
 
 | 조건 | 결과 |
 |------|------|
 | 요약에 `"FAIL"` 포함 | 거부: "failing verification evidence" |
 | 요약에 `"[broken]"` 포함 | 거부: "confirmed regression (a re-verified command now fails)" |
 | 요약에 `"[stale]"` 포함 | 거부: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| 그 외(또는 에비던스 없음 / collector 에러) | 통과 |
+| 에비던스 없음(비어 있고 읽을 수 있는 원장) | 통과 |
+| collector / 원장을 읽을 수 없음 | 거부: "검증 에비던스 원장을 사용할 수 없음" — `evidence_unavailable`로 기록 |
+| 그 외 | 통과 |
 
-게이트 순서: A(DAG 완전성) → B(미해결 스텝 없음) → C(에비던스) → E(골 judge).
+게이트 순서: A(DAG 완전성) → B(미해결 스텝 없음) → C(에비던스) → E(읽기 전용 라이트 포크 목표 판정).
 
 ---
 
 ## 설계 원칙
 
-1. **어디서나 fail-open.** 모든 레코더는 자신의 에러를 삼킵니다. 모든 게이트는 collector 에러 시 "통과/위반 아님"을 반환합니다. 망가진 원장은 완료를 차단하거나 서브에이전트를 가두지 않습니다.
+1. **프로브 경계에서는 fail-open.** 모든 레코더는 자신의 에러를 삼키고, 회귀 재실행과 Phase 2 포크는 에러 시 "통과/위반 아님"을 반환합니다. Phase 1 증거 **읽기**는 의도된 예외로, 읽을 수 없는 collector는 `evidence_unavailable`로 완료를 거부합니다.
 2. **불변 이벤트 행 + 읽기 시점 도출.** 기록된 행은 UPDATE되지 않습니다. 유효하지 않음은 읽기 시점에 행의 순서로부터 계산됩니다. 보존 기간은 오래된 행을 DELETE할 수 있지만(age/세션/전체 상한) 역사를 다시 쓰지 않습니다. reader는 남은 행 순서에서 신선도를 계산합니다.
 3. **경로 참조, 콘텐츠가 아님.** 원장은 명령 문자열과 출력 스니펫(500자)을 기록하고, 파일 콘텐츠는 기록하지 않습니다. *무엇을 검증했는지*와 *통과했는지*를 기록하며, *파일에 무엇이 있었는지*는 기록하지 않습니다.
 4. **자동 기록은 항상 켜져 있고, 두 파생 계층만 스위치 가능합니다.** 분류에 매치되는 모든 terminal/python_repl 호출이 행을 쓰고 모든 파일 편집이 writer 자신의 세션을 마크합니다(on/off 스위치 없음). 크로스 세션 브로드캐스트(`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`)와 finish 시 재검증(`EVIDENCE_REGRESSION_GATE["enabled"]`)이 게이트된 계층이며 기본은 둘 다 켜짐입니다. 끄면 원장 스키마를 바꾸지 않고 이전 동작으로 돌아갑니다.

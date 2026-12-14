@@ -63,7 +63,7 @@ Sherry 防御什么、信任边界在哪里，以及同样重要的一点——�
 
 | 性质 | 做法 |
 |---|---|
-| 适用范围 | `web_search`（无论后端是谁都是同一个工具；`tavily_search` 是它改名前的名字，为旧记录保留在名单里）、`message_search`、任何 `mcp_` 工具、`browser` 工具，以及每个旧的 `browser_*` 工具（旧的 `browser_` 前缀仍受围栏保护；页面自产的文本——`browser_snapshot` 最典型） |
+| 适用范围 | 合并后的 `web` 工具（`search` 与 `fetch` 动作）、`message_search`、任何 `mcp_` 工具、`browser` 工具，以及每个旧的 `browser_*` 工具（旧的 `browser_` 前缀仍受围栏保护；页面自产的文本——`browser_snapshot` 最典型） |
 | 分隔符防伪 | 载荷里的闭合标签在包装前被改写成 `</untrusted-tool-result>`，无法提前结束该块 |
 | 顺序 | 先 evict 再包装，因此围栏包住的正是模型实际看到的那份预览 |
 | 原文 | 只有模型视图被围栏；内层持久化持有的消息对象从不被修改 |
@@ -154,7 +154,7 @@ shell 是网络守卫看不见的另一条路径：HITL 审批清单（`agent/mi
 
 ## 运行手册
 
-**启动检查。** 200K 上下文下限会让进程拒绝启动（两个 LLM 都查）；网关每次启动重新签发 token，因此跨重启仍打开的页面必须重载后才能重连；密钥只放 `.env`（仅环境变量——配置文件不是密钥仓库）。
+**启动检查。** 200K 上下文下限会让进程拒绝启动，且覆盖全部角色族（含 subagent 角色）：main agent 的 context/output 窗口必须是最大的，某个 subagent 角色配得更大同样拒绝启动，expert spawn 的 override 会被截断到 main 的窗口。网关每次启动重新签发 token，因此跨重启仍打开的页面必须重载后才能重连；密钥只放 `.env`（仅环境变量——配置文件不是密钥仓库）。
 
 **该盯什么。** `logs/output/error/` 记录失败；与安全相关的行有：
 

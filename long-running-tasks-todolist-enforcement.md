@@ -31,7 +31,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### Workflow (NON-NEGOTIABLE)
 
-1. IMMEDIATELY on receiving request: todowrite to plan atomic steps.
+1. IMMEDIATELY on receiving request: todo to plan atomic steps.
 2. For each checkbox: decompose into atomic sub-tasks for ONE worker.
 3. DELEGATE every sub-task via task tool — route by category.
 4. Before starting each step: Mark in_progress (only ONE at a time)
@@ -42,7 +42,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -52,7 +52,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### E2: Tool Description Enforcement — Format + Delegation Rules
 
-Overrides todowrite description in `build_todolist_tools()` with MANDATORY format rules:
+Overrides todo description in `build_todolist_tools()` with MANDATORY format rules:
 
 - Each todo title must encode: WHERE, WHY, HOW, EXPECTED RESULT.
 - Format: `[WHERE] [HOW] to [WHY] - expect [RESULT]`
@@ -78,7 +78,7 @@ The most critical enforcement layer: **does not rely on model self-discipline**.
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -100,10 +100,12 @@ turn ends (no tool_call, agent loop exits)
                 TODOLIST_INFRA["continuation_self_idle_wait_s"] (30 s) for it to
                 finish, then fire
               → busy(hitl_pending/auto_turn_inflight)? → refused, dropped
+                (a continuation fired from inside an auto-turn instead chains
+                 behind that in-flight task via _AUTO_TURN_CTX)
       → user message inside that wait → still busy at the cap → drop → reset()
 ```
 
-**The continuation budget**: `mark_injected` — the one point every directive passes through after the trigger accepted it — also counts the turn, so the counter is the number of consecutive continuation turns actually delivered (a directive the trigger refused is not counted and is retried at the next turn end; recovery directives count too). At 15 the enforcer sends one final `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` directive, latches the session, and stays silent until a turn the gate did not itself inject — a real user message, or a subagent completion (a new event, not a continuation) — resets the counter and the latch. This covers the shape stagnation cannot see: a plan the model keeps editing just enough (one status flip, one added step) to keep the snapshot moving, so the streak never trips.
+**The continuation budget**: `mark_injected` — the one point every directive passes through after the trigger accepted it — also counts the turn, so the counter is the number of consecutive continuation turns actually delivered (a directive the trigger refused is not counted and is retried at the next turn end; recovery directives count too). At 15 the enforcer sends one final `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` directive, latches the session, and stays silent until a turn the gate did not itself inject — a real user message, or a subagent completion (a new event, not a continuation) — resets the counter and the latch. This covers the shape stagnation cannot see: a plan the model keeps editing just enough (one status flip, one added step) to keep the snapshot moving, so the streak never trips. A continuation fired from inside a running auto-turn chains behind that in-flight task (`_AUTO_TURN_CTX`) instead of returning `already_pending`, so the close-out directive is not dropped.
 
 **Final-verification reminder.** When the plan is complete (no incomplete todo and no open flow), the gate spends ONE auto-turn on a self-check prompt before it treats the plan as done: re-read the diff, actually run the tests / typecheck / lint, and launch user-facing changes. It is a PROMPT, not a gate — nothing inspects evidence or blocks. The throttle keys on a fingerprint of the completed plan, so a plan the agent extends gets a fresh reminder; a refused delivery is retried. A TaskFlow session skips it (its finish gates own verification). A MISSING auto-turn trigger is not a refusal: a headless run (the eval harness) can never deliver the reminder, so the gate proceeds to the skill-review fork instead of leaving a finished plan un-extracted behind an undeliverable prompt.
 
@@ -125,11 +127,11 @@ for todo in validated:
     # Source 1: TaskFlow step status
     flow_id, step_id = todo.get("flow_id"), todo.get("step_id")
     if flow_id and step_id:
-        step_status = _read_taskflow_step_status(flow_id, step_id)
+        step_status = _read_taskflow_status(flow_id, step_id)
         if step_status is not None and step_status != "done":
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} is '{step_status}'. "
-                "Call taskflow_step(action='wait_all') then taskflow_step(action='resume') to inject the result first."
+                "Call taskflow(action='wait_all') then taskflow(action='resume') to inject the result first."
             )
     # Source 2: subagent liveness
     if todo.get("subagent_id") and _is_subagent_running(todo["subagent_id"]):
@@ -140,17 +142,22 @@ for todo in validated:
 
 **Verify todo contract + intent drift gate** (system-owned `[VERIFY]` todo,
 MAIN-agent-only). Every non-empty plan gets exactly one verify todo, pinned to
-the tail; its completion is gated by a linked, finished reviewer and by every
-work todo already being terminal. A run that ended WITHOUT an OK verdict
-(`budget_exhausted` / `timeout` / `killed` / `error`) is surfaced as **failed**,
-not finished: its report is partial, the continuation says so, and completing
-the verify on such a run does not unlock skill extraction (an absent outcome or
-registry row stays fail-open). The reviewer's structured report
-(`{"verified": bool, "results": [...]}`) drives failed todos back open with
-evidence and a suggested fix. When the brief carries the approved plan's
-**Intent Anchor**, the reviewer additionally reports `intent_match` /
-`intent_deviations` — additive to the original schema, so legacy reviewers stay
-compatible.
+the tail; its completion requires every work todo terminal, Phase 1
+system-computed fact reconciliation (executor handoffs vs evidence ledger) to
+pass, and no plan drift. The CALLER self-verifies — no reviewer subagent is
+spawned — reports `intent_match` / `intent_deviations` in its acceptance
+report, and reopens deviating todos with evidence and a suggested fix. A run
+that ended WITHOUT an OK verdict (`budget_exhausted` / `timeout` / `killed` /
+`error`) is surfaced as **failed**, not finished: its report is partial, the
+continuation says so, and completing the verify on such a run does not unlock
+skill extraction (an absent outcome or registry row stays fail-open).
+
+If `dirty_paths(...)` reports changed paths at that barrier, `_assert_transition_allowed`
+also runs a bounded `fork_agent(mode="light")` on the Gate C read-only tool face
+with `TODOLIST_INFRA["verify_fork_max_turns"] = 30` turns. Fork errors and
+ambiguous verdicts fail open; an explicit `VERIFY_FAIL` reopens only the named
+`failed_todos` and keeps verify pending. Without changed paths the caller's
+prompt-level self-check is unchanged.
 
 The machine gate in `_assert_transition_allowed` runs `plan_drifted()` BEFORE
 the verify todo may complete: the plan file must still hash to the revision the
@@ -160,7 +167,7 @@ prompt) and is cleared by `_push_todo_update` once the todo list is gone, so no
 stale intent leaks into the next task. See
 [Plan mode §Intent anchor](plan-mode#intent-anchor--the-approved-plans-intent-not-just-its-file).
 
-### E5: Sisyphus Completion Contract ★★
+### E5: Completion Verification Contract ★★
 
 Three-stage completion verification against "fake completion":
 
@@ -177,7 +184,7 @@ Worker returns result
   → NOT done: any gate fails → re-dispatch or fix
 ```
 
-This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates A–C/E cover the flow level.
+This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 cover the flow level.
 
 ### E6: Delegation Routing — Todo & Subagent Linkage ★
 
@@ -188,15 +195,15 @@ LLM creates todo (with category + delegation fields)
   → #a fan-out reminder (first time per session)
   → #b category tells LLM which subagent type to spawn
   → #c AGENTS.md guides how to delegate
-  → Dependent steps: taskflow_step(action="run_task", depends_on=[...]) → blocked or dispatched
-  → Ready steps: taskflow_step(action="dispatch", flow_id, step_ids) → get child_session_key
+  → Dependent steps: taskflow(action="run_task", depends_on=[...]) → blocked or dispatched
+  → Ready steps: taskflow(action="dispatch", flow_id, step_ids) → get child_session_key
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
-**Category routing table** (from `ulw-execute/SKILL.md:134-148`):
+**Category routing table** (formerly taught by the retired `ulw-execute` skill; the same routing rides on `todo`'s `_FANOUT_REMINDER` and the `delegation` field description):
 
 | Category            | Routes to                        | Description                           |
 | ------------------- | -------------------------------- | ------------------------------------- |
@@ -234,6 +241,6 @@ Solves "model won't proactively call planning tools". Dual-mode design:
 3. E7b only runs in `before_model` (E3's `after_agent` continuation won't trigger E7b).
 4. `_is_system_directive()` filters E3/E7 injected messages (no false trigger) — E7 injections carry `metadata={"origin": "task_intent", "internal": true}`, so the store and the filter positively identify them as internal (never a real user request; excluded from session titles and from user-request extraction).
 5. E3 has backoff cooldown (limits frequency even if mis-triggered).
-6. Post-compression re-arm (clears armed flag; E1 system prompt simultaneously rebuilt).
+6. Post-compression re-arm (clears armed flag; reminder hashes reset so the live todo block is rebuilt next turn).
 
 **Files**: `agent/middlewares/task_intent/core.py` (~160 lines) + `agent/core.py` (~2 lines registration).

@@ -17,7 +17,7 @@
 1. **모든 추출은 기존 저장소를 확장합니다.** 산출물은 MEMORY.md / USER.md / FACTS.md, `skills/auto/`, `registry.db` 중 하나로 들어갑니다. 원본 handoff tree는 감사용이며 모델 대상 지식 저장소가 아닙니다. 병렬 저장소를 만드는 추출 경로는 없습니다.
 2. **전면 fail-open.** 모든 트리거는 자신의 실패를 기록하고 삼킵니다. todo 저장소 손상, plan 파일 읽기 불가, LLM 호출 실패가 메인 대화 턴을 막거나 중단시키지 않습니다.
 3. **턴 경로는 제로 블로킹.** 압축 후 todo fork와 압축 시점 백그라운드 리뷰는 모두 fire-and-forget 백그라운드 작업입니다. memory review와 스킬 리뷰는 BACKGROUND_REVIEW 레인에서 독립 자식 Agent로 실행되어 모델 호출을 절대 막지 않습니다.
-4. **모든 추출 경로에 도구가 필요합니다.** memory review, 스킬 리뷰, todo fork는 모두 `create_agent` fork이며 각각 `memory`, `skill_manage`, `todowrite`를 통해 기록합니다. 독립적인 순수 추출 호출은 남아 있지 않습니다.
+4. **모든 추출 경로에 도구가 필요합니다.** memory review, 스킬 리뷰, todo fork는 모두 `create_agent` fork이며 각각 `memory`, `skill_manage`, `todo`를 통해 기록합니다. 독립적인 순수 추출 호출은 남아 있지 않습니다.
 5. **플랜 완료는 스킬만 유지합니다.** 완료 경로는 knowledge도 FACTS도 쓰지 않습니다. 영속 산출물은 클래스 레벨 skill 변경 또는 judge가 승인한 no-op입니다.
 
 ## 트리거 × 메커니즘 × 기록 대상
@@ -26,7 +26,7 @@
 |---|---|---|
 | 압축마다 | memory review(`_execute_memory_review`): **버려질** 슬라이스만 **원문 그대로** 해당 턴이 사용한 모델 구성(`_build_session_model`)으로 보내고, 세션의 시스템 프롬프트와 도구 면도 재현해 프리픽스 캐시에 적중시킴; `BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"`면 대신 접음(최근 24개는 원문, 그 이전은 한 줄로 절단) | `memory` 도구를 거쳐 MEMORY.md / USER.md / FACTS.md |
 | 플랜 완료——턴 경계에서 모든 todo가 `completed` / `cancelled`(**압축 시점이 아님**) | 스킬 리뷰(`_run_skill_review`): 완료 훅(`PlanContinuationEnforcer` → `maybe_trigger_skill_review`)이 **보조 모델**로 전용 agent를 fork하고 `_SKILL_REVIEW_PROMPT`를 쓰며 **대화 기록을 전혀 넘기지 않음** | `skills/auto/`(클래스 레벨 스킬 + `<module>-notes`); judge가 승인한 no-op 허용; 원본 `handoff-tree.json`은 먼저 감사용으로 기록 |
-| 압축 후(cut이 실제로 메시지를 버림) | todo fork(`update_todos_from_compaction`): fire-and-forget 백그라운드 리뷰 agent, `_COMPRESSION_TODO_PROMPT` | 메인 세션에 바인딩된 `todowrite` 심을 거쳐 `registry.db` |
+| 압축 후(cut이 실제로 메시지를 버림) | todo fork(`update_todos_from_compaction`): fire-and-forget 백그라운드 리뷰 agent, `_COMPRESSION_TODO_PROMPT` | 메인 세션에 바인딩된 `todo` 심을 거쳐 `registry.db` |
 | 메인 세션 삭제 시(purge 전) | session-end salvage(`salvage_session_memory`): checkpoint transcript를 스냅샷하고 모델/시스템 프롬프트/도구 면을 캡처하며, 일반 압축 컷을 **읽기 전용**으로 계산한 뒤 독립적인 2파 memory review를 예약한다 — 1파는 버려질 프리픽스, 2파는 memory 재로드와 프롬프트 재구축 후 보존 꼬리 | `memory` 도구를 거쳐 MEMORY.md / USER.md / FACTS.md |
 
 ## 트리거 상세
@@ -52,7 +52,7 @@
 1. `_build_plan_context`는 plan 파일, todos, 자식 Agent runs(result_text 24 KB 제한), 그리고 제한된 `feedback`(최근 메시지의 `skill_view` 호출 + `.usage.json` 최근 항목 = `loaded_skills`, 최근 턴의 사용자 수정 = `user_corrections`)을 모읍니다. internal carrier, system reminder, workspace notice는 제외합니다. todo가 없으면 `{}`를 반환해 pass를 건너뜁니다.
 2. LLM 전에 원본 merged handoff tree를 `handoff-tree.json`에 원자적으로 써서 감사용으로 남깁니다. 모델 대상 지식 읽기 경로가 아닙니다.
 3. `_SKILL_REVIEW_PROMPT`를 압축 컨텍스트로 렌더링해 전용 agent(보조 모델, temperature=0, **대화 없음**)에 넘깁니다. 도구 면은 `skill_list` / `skill_view` / `skill_manage`만; `knowledge`와 `memory`는 없어 지식이나 FACTS를 쓸 수 없습니다.
-4. Prompt는 증거를 명시적으로 매핑합니다: `success_steps` → 절차/검증, `failed_branches` → pitfalls / `when_not_to_use`, `hard_constraints` → guardrails, `locked_decisions` → rationale, `user_corrections` → body / `when_to_use`. 이번에 로드한 skill, 기존 class-level umbrella, support file, 마지막으로 새 class-level skill 순서. 구체적 이유가 있는 no-op만 허용합니다. 가시성은 기본적으로 `scope`를 **생략**하며(메인 에이전트와 서브에이전트 모두 보임), 절차가 메인 전용 능력(`sessions_spawn` / `taskflow_*` / `todowrite` 같은 위임 오케스트레이션, `skill_manage`)에 의존할 때만 `main_only`, 순수 워커 실행 플레이북일 때만 `subagent_only`를 씁니다. 품질 judge는 `scope_valid`를 반환하며, 선언이 본문과 모순되면 실패로 처리하고 피드백과 함께 재시도합니다.
+4. Prompt는 증거를 명시적으로 매핑합니다: `success_steps` → 절차/검증, `failed_branches` → pitfalls / `when_not_to_use`, `hard_constraints` → guardrails, `locked_decisions` → rationale, `user_corrections` → body / `when_to_use`. 이번에 로드한 skill, 기존 class-level umbrella, support file, 마지막으로 새 class-level skill 순서. 구체적 이유가 있는 no-op만 허용합니다. 가시성은 기본적으로 `scope`를 **생략**하며(메인 에이전트와 서브에이전트 모두 보임), 절차가 메인 전용 능력(`sessions_spawn` / `taskflow_*` 같은 위임 오케스트레이션, `skill_manage`; `todo`는 `scope=both`)에 의존할 때만 `main_only`, 순수 워커 실행 플레이북일 때만 `subagent_only`를 씁니다. 품질 judge는 `scope_valid`를 반환하며, 선언이 본문과 모순되면 실패로 처리하고 피드백과 함께 재시도합니다.
 
 구현: `summarization/background_reviews.py`의 `_run_skill_review`이 `_create_skill_review_agent`를 `skill_review_lock` 아래에서 사용합니다. `state_register_db`가 지문을 저장하고, `outcome`은 subagent runs에서 오며, 실패 플래그는 `False`입니다.
 
@@ -80,7 +80,7 @@ LLM 작업 전에 **작업 수준 사전 판단**(`_judge_task_generalizability`
 - 세션에 비어 있지 않은 todo 목록이 있음;
 - 실행 중인 이벤트 루프가 존재함(동기 압축 경로는 건너뛰고 debug 로그를 남김).
 
-`update_todos_from_compaction`은 시스템 프롬프트가 `_COMPRESSION_TODO_PROMPT`이고 도구가 정확히 하나인 백그라운드 리뷰 agent를 실행합니다: `_build_main_session_todowrite(session_id)`. fork는 현재 todo 목록을 버려진 슬라이스와 대조하여, 실제로 끝난 항목을 `completed`, 포기되거나 대체된 항목을 `cancelled`로 표시하고, 증거가 있는 새 작업을 `pending`으로 추가하며, **전체** 목록을 한 번의 `todowrite` 호출로 되씁니다(델타가 아니라 전체 교체). 변화가 없으면 그대로 되씁니다.
+`update_todos_from_compaction`은 시스템 프롬프트가 `_COMPRESSION_TODO_PROMPT`이고 도구가 정확히 하나인 백그라운드 리뷰 agent를 실행합니다: `_build_main_session_todo(session_id)`. fork는 현재 todo 목록을 버려진 슬라이스와 대조하여, 실제로 끝난 항목을 `completed`, 포기되거나 대체된 항목을 `cancelled`로 표시하고, 증거가 있는 새 작업을 `pending`으로 추가하며, **전체** 목록을 한 번의 `todo` 호출로 되씁니다(델타가 아니라 전체 교체). 변화가 없으면 그대로 되씁니다.
 
 fork의 결과 메시지는 로그만 남깁니다. 메인 그래프나 그 checkpointer에 아무것도 도달하지 않으며, 파생 세션의 미들웨어 상태는 `finally`에서 정리됩니다.
 
@@ -93,6 +93,10 @@ fork의 결과 메시지는 로그만 남깁니다. 메인 그래프나 그 chec
 - 두 파 모두 BACKGROUND_REVIEW 레인에서 파별 파생 세션 키(`<session_id>::session-end-salvage:1|2`)와 checkpointer 없이 실행됩니다. 키는 `finally`에서 정리됩니다. `memory` 도구의 `background_review_memory` metadata가 실행 게이트이므로 1파는 cache-warm을 위해 세션 도구 면을 재현할 수 있지만 삭제 후 `knowledge`나 plan 도구를 호출할 수는 없습니다.
 - 스냅샷, 프롬프트 재구축, 타임아웃, 모델 예외 등 모든 실패는 기록하고 삼킵니다. 프로세스 종료는 미완료 백그라운드 review를 포기할 수 있으며 이는 즉시 삭제의 수용된 트레이드오프입니다. 설정: `BACKGROUND_REVIEW_CONFIG["session_end_review_enabled"]`와 `BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]`(파별, 기본 120초).
 
+## 읽기 전용 pip 스킬
+
+`scan_skills()`는 설치된 Python 패키지에 동봉된 스킬도 발견합니다: `pip_skill_dirs()`가 `site.getsitepackages()`와 `getusersitepackages()` 아래의 `cli_anything/*/skills/SKILL.md`를 스캔합니다. 이들은 `skills/`로 복사되지 않으며, 항목은 `source: "pip"`와 가상 위치 `./skills/pip/<app>/SKILL.md`(카테고리 `third_party`)를 가지며 기본 활성이고, 같은 이름의 저장소 스킬이 우선합니다. `skill_view`는 패키지 경로를 직접 읽고 가상 `path`를 반환합니다; `GET /skills/skills/pip/<app>/SKILL.md`는 같은 가상 위치를 app/rest 경로 탈출 검사와 함께 해석합니다. `SHERRY_PIP_SKILLS=0`으로 스캔을 비활성화할 수 있습니다. 새로 설치한 패키지는 다음 스냅샷 재구성(부팅 또는 임의의 스킬 쓰기) 후에 인덱스에 들어갑니다. 테스트: `tests/skills/test_pip_skills.py`.
+
 ## Curator(스킬 큐레이션)
 
 **frontmatter 계약(인덱스 자체가 트리거).** `<available_skills>`는 스킬의 frontmatter만 렌더합니다 — 본문은 로드 후에 읽힙니다 — 따라서 이 필드들이 라우팅 신호입니다: `description`(능력 요약), `when_to_use`(**필수**: 이 경로들이 만들거나 고치는 모든 스킬에, 그것을 로드해야 하는 구체적 시나리오/사용자 의도를 명시), `when_not_to_use`(선택: 제외 조건과 대안). 선택적 `roles: [...]`는 스킬을 특정 서브에이전트 기능 역할로 좁힙니다(생략하면 모든 역할에 보이며, 메인 에이전트와 정체성 역할 GENERAL은 검사를 건너뜀). 로더는 두 태그를 CJK 인식 토큰 예산(60 / 50 / 50 토큰)으로 렌더하고 XML 이스케이프합니다. 클라이언트 스킬 툴팁도 같은 세 필드를 보여줍니다. 큐레이터는 더 좁은 두 번째 층을 더합니다: 엄브렐라의 frontmatter가 스킬 전체를 덮고, 각 `##` 하위 능력 섹션이 자체 `**When to use:**` 줄로 시작합니다(실제 제외가 있을 때만 `**When NOT to use:**`도). 그래서 모델은 `skill_view` 후 올바른 섹션을 고를 수 있습니다. 결정적 폴백도 같은 모양을 쓰며 조건은 병합 이유에서 추출합니다.
@@ -104,7 +108,7 @@ Curator(`context_engine/curator/`)는 `skills/auto/` 스킬 라이브러리의 �
 **언제 실행되는가.** 두 게이트를 모두 통과할 때만 리뷰가 실행됩니다:
 
 - `should_run_now()`——활성화됨, 일시정지 아님, `last_run_at`이 유효 간격을 초과(`context_engine/curator/transitions.py:21-39`). 유효 간격은 `curator.interval_hours`(기본 168시간 / 7일, `config/sherry_settings.py:43`)이며, 클라이언트에서 `.curator_state`의 `auto_interval_days`로 1~5일로 덮어쓸 수 있습니다(`context_engine/curator/config.py:97-107`);
-- Agent 유휴 시간이 `curator.min_idle_hours`(기본 2) 이상(`context_engine/curator/orchestrator.py:108-115`). 모든 사용자 턴마다 이 유휴 타이머가 리셋됩니다(`server/service/messages.py:190`).
+- Agent 유휴 시간이 `curator.min_idle_hours`(기본 2) 이상(`context_engine/curator/orchestrator.py:108-115`). 모든 사용자 턴마다 이 유휴 타이머가 리셋됩니다(`server/service/stream/messages.py:190`).
 
 UI에서는 `POST /curator/run`으로 강제 실행할 수 있으며, 워커 스레드에서 `run_curator_review()`를 호출합니다(`server/trigger/http/curator.py:129-160`). 아카이브는 바로 옆에 노출됩니다: `POST /curator/restore`(body `{"name": "<skill>"}` → `{success, message}`; 알 수 없는 이름 / bundled/hub 가림 / 대상 존재는 HTTP 400)와 `GET /curator/archived`(`{success, archived, count}`)이며, 둘 다 curator 계층 `restore_skill()` / `list_archived()`가 받칩니다(`server/trigger/http/curator.py:163-204`).
 
@@ -121,12 +125,13 @@ UI에서는 `POST /curator/run`으로 강제 실행할 수 있으며, 워커 스
 | 가드 | 보호 대상 |
 |---|---|
 | skill-review 도구 면 | `skill_list` / `skill_view` / `skill_manage`만 바인딩하며 knowledge/memory는 없습니다. |
+| skill-review 롤백 | 각 시도는 `skills/auto`를 스냅샷하며, judge가 거부하면 재시도 전에 그 스냅샷을 복원합니다. |
 | 백그라운드 리뷰 metadata 허용 목록(`metadata["background_review"]`, `_BackgroundReviewLimitTool` 기본 규칙) | memory review와 skill review는 background_review용으로 태그된 도구만 호출할 수 있습니다. 다른 모든 메인 도구는 오류 `ToolMessage`를 반환하고 실행되지 않습니다. |
-| 압축 metadata 허용 목록(`metadata["todo_update"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`) | 압축 fork는 해당 metadata 마커가 붙은 `todowrite` 심만 허용합니다. |
+| 압축 metadata 허용 목록(`metadata["todo_update"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`) | 압축 fork는 해당 metadata 마커가 붙은 `todo` 심만 허용합니다. |
 | 파생 세션 키 `<id>::compression-todo` | 압축 fork의 `IterationBudget` / `ToolGuardrails` / `ToolCallNormalize` 상태 키가 메인 세션과 충돌하지 않습니다. fork가 도는 동안 메인 세션은 `awrap_model_call` 중이기 때문입니다. `compression_todo_update_lock`만 의도적으로 메인 세션에 기록되어 교차 경로 재진입 조정자 역할을 합니다. |
 | 파생 세션 키 `<id>::session-end-salvage:1|2` | 삭제 후 2파 review는 파별 파생 키로 실행되고 엔진 상태는 `finally`에서 정리되어 삭제된 세션 state를 되살리지 않습니다. 작업 집합 `_SESSION_END_REVIEW_TASKS`가 강한 참조를 유지합니다. |
 | `background_review_memory` 실행 게이트(`metadata["background_review_memory"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="background_review_memory")`) | 1파는 cache-warm을 위해 세션 도구 면을 재현할 수 있지만 실행 가능한 것은 `memory`뿐입니다. 삭제 후 `knowledge`와 plan 도구는 거부됩니다. |
-| 메인 세션 바인딩 `todowrite` 심 | fork 그래프는 파생 키로 돌기 때문에, 상태 주입된 실제 `todowrite`는 잘못된 세션을 해석합니다. 심은 실제 도구의 `args_schema`와 `description`을 그대로 재사용하고(스키마 드리프트 제로), 주입된 `session_id`를 버리며, 빌드 시점에 캡처한 메인 세션 id를 바인딩합니다. |
+| 메인 세션 바인딩 `todo` 심 | fork 그래프는 파생 키로 돌기 때문에, 상태 주입된 실제 `todo`는 잘못된 세션을 해석합니다. 심은 실제 도구의 `args_schema`와 `description`을 그대로 재사용하고(스키마 드리프트 제로), 주입된 `session_id`를 버리며, 빌드 시점에 캡처한 메인 세션 id를 바인딩합니다. |
 | 읽기 전용 fork, checkpointer 없음 | 각 백그라운드 리뷰 / 스킬 리뷰 fork의 결과 메시지는 로그만 남기고 버립니다. fork에는 checkpointer가 없어 메인 그래프 상태를 쓸 수 없습니다. |
 | 세션별 재진입 락 | `background_review_memory_lock`, `skill_review_lock`, `compression_todo_update_lock`이 같은 추출 경로의 중복 실행을 막습니다. 리뷰 락이 잡혀 있는 동안 압축 스케줄러는 디스패치를 완전히 건너뜁니다(큐잉 없음). |
 | fail-open 경계 | 각 경로는 `try/except`로 작업을 감싸고, 기록하고 반환합니다. 어떤 추출 실패도 턴, 압축, 다른 추출로 전파되지 않습니다. |
@@ -142,7 +147,6 @@ UI에서는 `POST /curator/run`으로 강제 실행할 수 있으며, 워커 스
 | legacy plan knowledge | `workspace/knowledge/plans/<plan_key>/` | 폐기: 이전 `task-<n>.json` / `wave-<n>.json` / `plan-summary.json`은 디스크에 남지만 모델 대상 경로는 읽지도 쓰지도 않음 |
 | handoff audit | `workspace/knowledge/plans/<plan_key>/handoff-tree.json` | 리뷰 전에 쓰는 원본 handoff tree; prompt block 아님 |
 | 스킬 | `config.path.AUTO_SKILLS_DIR`(`skills/auto/`) | `SKILL.md`와 `references/` / `templates/` / `scripts/` 지원 파일; PTC는 `ptc__<plan_key>__<step_id>.py`, LDW는 `ldw__<plan_key>.py` |
-| 스킬 | `config.path.AUTO_SKILLS_DIR`(`skills/auto/`) | `SKILL.md`와 `references/`, `templates/`, `scripts/` 지원 파일 |
 | todos | `src/data/registry.db` (`todos` table)(`store_sqlite._DB_PATH`) | 세션 범위 목록, 전체 교체 쓰기 |
 
 ## 설정 스위치
@@ -185,7 +189,7 @@ uv run pytest \
 ```
 
 - `test_session_end_review.py`: 삭제 스냅샷, 읽기 전용 압축 컷, 1파 → 프롬프트 재구축 → 2파 순서, cutoff/빈 입력/스위치/중복/실패 분기, 파생 상태 정리, 두 파가 MEMORY.md/USER.md에 도달하는지 검증합니다.
-- `test_compression_todo_update.py`: 트리거 게이트, fire-and-forget 예약, 재진입 락, fail-open 해제, 프롬프트 내용, `todo_update` metadata 게이트, 그리고 완전한 fork 격리(파생 키, 메인 세션 `todowrite` 심, checkpointer / 메시지 누출 없음).
+- `test_compression_todo_update.py`: 트리거 게이트, fire-and-forget 예약, 재진입 락, fail-open 해제, 프롬프트 내용, `todo_update` metadata 게이트, 그리고 완전한 fork 격리(파생 키, 메인 세션 `todo` 심, checkpointer / 메시지 누출 없음).
 - `test_compression_background_reviews.py`: 압축 시점 디스패치(memory review가 compact 접점에서 발화; 컷 없는 압축은 아무것도 디스패치하지 않음). `test_memory_review_digest.py`가 버려질 슬라이스 배선, cache_warm의 모델 재구축(descriptor 필드, 환경 기본값 폴백, 세션 도구 면), `memory_review_mode="digest"`에서의 접기를 고정합니다. 영속화 단언은 `tests/agent/middlewares/message_persistence/`에 있습니다.
 - `test_compression_cooldown_persist.py`: 쿨다운의 재시작 간 생존.
 - `test_skill_review_trigger.py`: `_detect_todo_all_complete` 네 분기, `schedule_memory_review`의 압축마다 memory review 디스패치와 락 의미론, `_build_plan_context`.
@@ -207,7 +211,7 @@ uv run python evals/evals.py skill_review
 
 ## 알려진 경계
 
-- **압축 fork에는 `todoread`를 주지 않습니다.** `todo_update` 마커가 붙은 `todowrite` 심만 허용합니다. fork는 현재 목록을 프롬프트로 받으므로 `todoread`는 의도적으로 태그하지 않습니다(`agent/tools/todolist/tools/__init__.py`).
+- **압축 fork에는 `todo`를 주지 않습니다.** `todo_update` 마커가 붙은 `todo` 심만 허용합니다. fork는 현재 목록을 프롬프트로 받으므로 `todo`는 의도적으로 태그하지 않습니다(`agent/tools/todolist/tools/__init__.py`).
 - **FACTS.md는 단일 파일 메모리입니다.** MEMORY.md / USER.md와 같은 기구(단일 파일, `§` 구분 항목, 원자적 rename 쓰기, 파일별 문자 상한)를 공유하고 매 시스템 프롬프트에 주입됩니다. 계층형 / 분류형 저장소가 아니며, 상한을 넘으면 가장 오래된 항목부터 롤오프합니다.
 - **쿨다운은 능동 압축만 억제합니다.** `compaction_cooldown_rounds`(3)는 실제 압축 후 T1 / T2 / T3 압축을 막습니다. T4 / T5 제공자 오류 복구는 쿨다운, 턴별 시도 상한, 기타 반스래싱 게이트를 구조적으로 우회합니다.
 

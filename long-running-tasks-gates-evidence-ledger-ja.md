@@ -39,7 +39,7 @@ terminal / python_repl がコマンドを実行
 
 **クロスセッション伝播。** ファイル書き込みはまず書き込み側セッションをマークします。`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]` が true のとき、`EvidenceLedger.mark_stale_for_path_all_sessions()` が他のセッションの evidence 行から、`modified_files` が編集パスをカバーするもの（完全一致またはディレクトリ接頭辞）、または command がパストークンとして名指すもの（`shlex` の語。旧行も対象）を探し、影響を受ける各セッションの下に `scope="cross_session"` の stale 行を 1 行ずつ追加します。裸の部分文字列は一致しないため、`a.py` が `bla.py` を stale にすることはありません。`source_session` は書き込み側を記録し、`max_sessions_scan` は走査数を制限し、`exclude_self` は既に個別マーク済みの書き込み側を飛ばします。読み取り側の導出は変更不要です——ブロードキャスト行は影響を受けるセッション自身の行順に入るためです。
 
-**Finish 時の再検証。** `taskflow_flow(action="finish")` の Gate C は最初に `regression_gate.reverify_flow_evidence()` を呼びます: flow の各セッションの passed コマンドを重複排除して 1 回ずつ再実行し（allowlist の実行ファイル、シェルなし、`max_reverify_commands` とコマンド単位タイムアウトで制限）、作業ディレクトリは flow のプロジェクトルートです。成功したら stale/broken だったコマンドに `unmark` を追加し、失敗したら `broken` を追加します。これは変更されたソースファイルを stale 行が名指ししていなくても A のテストコマンドを再実行するため、クロスファイル import 破壊を検出できる唯一の経路です。ステップは `file_deps` を宣言でき、他のステップの書き込みがそのいずれかに触れた場合、`prioritized_sessions()` がそのステップのコマンドを `max_reverify_commands` 上限より前に移動します（`file_deps_mode="prioritize"`、既定）。オプトインの `file_deps_mode="filter"` は宣言が命中したセッションだけを再実行します——安価ですが、未宣言ステップの破壊を見逃す可能性があります。
+**Finish 時の再検証。** `taskflow(action="finish")` の evidence_reconciliation は最初に `regression_gate.reverify_flow_evidence()` を呼びます: flow の各セッションの passed コマンドを重複排除して 1 回ずつ再実行し（allowlist の実行ファイル、シェルなし、`max_reverify_commands` とコマンド単位タイムアウトで制限）、作業ディレクトリは flow のプロジェクトルートです。成功したら stale/broken だったコマンドに `unmark` を追加し、失敗したら `broken` を追加します。これは変更されたソースファイルを stale 行が名指ししていなくても A のテストコマンドを再実行するため、クロスファイル import 破壊を検出できる唯一の経路です。ステップは `file_deps` を宣言でき、他のステップの書き込みがそのいずれかに触れた場合、`prioritized_sessions()` がそのステップのコマンドを `max_reverify_commands` 上限より前に移動します（`file_deps_mode="prioritize"`、既定）。オプトインの `file_deps_mode="filter"` は宣言が命中したセッションだけを再実行します——安価ですが、未宣言ステップの破壊を見逃す可能性があります。
 
 **検証ツール許可リストは設定可能です。** 再実行されるのは、最初のプロセスが既知のテスト/lint/ビルド/型チェックツールであるコマンドだけであり、その集合はコード既定値 + `sherry.jsonc` の `regression_gate_allowed_executables` です（`yolo_deny_paths` と同じ list-setting パターン：既定値は消費側が持ち、ユーザーの項目は呼び出しごとにマージされるため、編集は再起動なしで次回の再実行から効きます）。gradle / maven / dotnet / rspec / swift を使うユーザーは**実行ファイル名**を追加するだけで、コードは触りません。シェルメタ文字の拒否・コマンド上限・コマンド単位タイムアウトは不変で、このリストを読むのはこの再検証ゲートだけです——サブエージェントが**記録**できるコマンドは別の面です。システム設定 → アプリ設定パネルが `GET|PUT /sherry-config/list/regression_gate_allowed_executables` 経由で編集し、このエンドポイントは登録済みの list キーだけを受け付け、各項目を検証します（小文字・シェルメタ文字なし・長さ上限）。組み込み既定値はそこから削除できません。
 
@@ -208,9 +208,9 @@ def derive_evidence_state(records, index):
 
 ## コンシューマー — 3つのゲーティングレベル
 
-### レベル 1: ステップごと（TaskFlow step judge）
+### レベル 1: ステップごと（CompletionJudge——この台帳は読まない）
 
-`taskflow_step(action="resume")` が acceptance criteria を持つステップをディスパッチするとき、`judge_step_result()` に `evidence_summary=collect_evidence_summary(session_key=step.child_session_key)` を渡します。step judge のプロンプトには `## Verification Evidence` セクションが含まれ、サマリー（または `"(none recorded)"`）が表示されます。judge はこれを使って PASS / RETRY / BLOCK を決定します。
+廃止された step judge は証跡台帳を読まなくなりました。CompletionJudge が統一完了ゲートです：`evidence_collector.py::verify_step_evidence` を通じて決定的な handoff 事実確認（宣言ファイル、データソース宣言、`failed_branches` のツール引数証跡、`expected_evidence_chain` カバー、`allowed_paths` 境界（`project_root` 外への terminal 書き込みの参考情報を含む））を実行し、この台帳を消費する代わりにそれを行います。硬い矛盾なら LLM を呼ばずに `FAILED` とフィードバックを直接返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます（`done` は通過、`failed` は `COMPLETION_JUDGE["max_retries"]` まで再試行、欠落 / `continue` / `drifted` は `on_judge_error` に従う）。この台帳は下記 Gate C の `evidence_reconciliation` の決定的入力として残ります——レベル 3 を参照。
 
 ### レベル 2: サブエージェントごと（completion judge + drain gate）
 
@@ -218,24 +218,26 @@ def derive_evidence_state(records, index):
 - **Completion judge プロンプト:** スキップされない場合、`judge_completion()` がプロンプト内でエビデンスサマリーを受け取ります。
 - **Drain gate:** `SubagentCompletionDrainMiddleware`（親側 `before_model`）がサブエージェント完了メッセージのドレイン時にエビデンスをチェック。エビデンスなしまたは `FAIL` → `[GATE] Completion blocked: verification evidence missing or failing` ブロッキングメッセージを注入。
 
-### レベル 3: フローごと（taskflow_flow(action="finish") Gate C）
+### レベル 3: フローごと（taskflow(action="finish") evidence_reconciliation）
 
-TaskFlow が DONE に遷移する前、Gate C は `flow_id` だけでそのフローの行を読みます。ステップの子は spawn 時にスタンプされ、finish 呼び出し中は creator がスタンプされ（終了時に復元）、stale / broken / unmark イベントは対象セッションの flow コンテキストから自動スタンプされます。flow スコープの読み取りが空のとき（再起動でインメモリの flow スタンプが消えた場合など）、Gate C はフロー自身のセッション（ステップ子 + creator）にフォールバックし、セッション全体には広げません。それらの行も空のときだけ通過します:
+TaskFlow が DONE に遷移する前、evidence_reconciliation は `flow_id` だけでそのフローの行を読みます。ステップの子は spawn 時にスタンプされ、finish 呼び出し中は creator がスタンプされ（終了時に復元）、stale / broken / unmark イベントは対象セッションの flow コンテキストから自動スタンプされます。flow スコープの読み取りが空のとき（再起動でインメモリの flow スタンプが消えた場合など）、evidence_reconciliation はフロー自身のセッション（ステップ子 + creator）にフォールバックし、セッション全体には広げません。それらの行も空のときだけ通過します:
 
 | 条件 | 結果 |
 |------|------|
 | サマリーに `"FAIL"` が含まれる | 拒否: "failing verification evidence" |
 | サマリーに `"[broken]"` が含まれる | 拒否: "confirmed regression (a re-verified command now fails)" |
 | サマリーに `"[stale]"` が含まれる | 拒否: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| それ以外（またはエビデンスなし / collector エラー） | 通過 |
+| エビデンスなし（空で読める台帳） | 通過 |
+| collector / 台帳が読めない | 拒否：「検証エビデンス台帳を利用できない」— `evidence_unavailable` として記録 |
+| それ以外 | 通過 |
 
-ゲート順序: A（DAG 完全性）→ B（未解決ステップなし）→ C（エビデンス）→ E（ゴール judge）。
+ゲート順序: A（DAG 完全性）→ B（未解決ステップなし）→ C（エビデンス）→ E（読み取り専用ライトフォークによるゴール判定）。
 
 ---
 
 ## 設計原則
 
-1. **いたるところで fail-open。** すべてのレコーダーは自身のエラーを飲み込む。すべてのゲートは collector エラー時に「通過/非違反」を返す。壊れた台帳は完了をブロックしたりサブエージェントを閉じ込めることはない。
+1. **プローブ境界では fail-open。** すべてのレコーダーは自身のエラーを飲み込み、回帰リプレイと Phase 2 フォークはエラー時に「通過/非違反」を返す。Phase 1 の証跡**読み取り**は意図した例外で、読めない collector は `evidence_unavailable` として完了を拒否する。
 2. **不変イベント行 + 読み取り時導出。** 記録済みの行は UPDATE されない。古さは読み取り時に行情報から計算される。保持期間は古い行を DELETE することがある（age/セッション/全体上限）が、履歴を書き換えない。reader は残存する行順序から鮮度を計算する。
 3. **パス参照、コンテンツではない。** 台帳はコマンド文字列と出力スニペット（500文字）を記録し、ファイル内容は記録しない。*何を検証したか*と*通過したか*を記録し、*ファイルに何が含まれていたか*は記録しない。
 4. **自動記録は常時オン、2 つの派生層はスイッチ可能。** 分類にマッチするすべての terminal/python_repl 呼び出しが行を書き、すべてのファイル編集が書き込み側セッションをマークします（オン/オフスイッチなし）。クロスセッションのブロードキャスト（`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`）と finish 時の再検証（`EVIDENCE_REGRESSION_GATE["enabled"]`）がゲートされた層で、既定は両方オンです。オフにすると台帳スキーマを変えずに従来の動作へ戻ります。

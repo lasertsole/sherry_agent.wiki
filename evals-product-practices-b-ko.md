@@ -6,13 +6,13 @@
 
 > 평가 하네스 관찰(external-bench / DeepSWE)과 프로덕트에서 실측한 실패 모드에서 승격한 4가지 fail-open 강화 사항입니다. A클래스와 달리 이는 가시성/가드레일입니다. 어느 것도 기존 게이트의 결정 경로를 바꾸지 않으며, 실패 시 no-op로 강등됩니다. 신뢰할 수 있는 출처: 각 절에 나열된 파일.
 
-## 1. PathGuard 거부 카운트 (`agent/middlewares/path_guard/core.py`, `server/service/turn_runner.py`)
+## 1. PathGuard 거부 카운트 (`agent/middlewares/path_guard/core.py`, `server/service/stream/turn_runner.py`)
 
 차단된 도구 호출은 일반 오류 `ToolMessage`를 반환하므로, 에이전트가 PathGuard 거부에 빠져 반복하면 이유가 보이지 않은 채 수백 번의 호출이 발생했습니다. PathGuard는 이제 동기 및 비동기 거부 분기 모두에서 **세션별 거부 카운트**(`record_denial` → `_PATH_DENIALS`)를 기록합니다. 횟수와 중복 제거된 거부 경로입니다. 턴 종료 시 `on_turn_finished`가 카운트를(한 번만) 드레인하여 제목이 `PathGuard 拒绝了写/读操作`인 일시적인 `system.notice` 카드를 횟수와 최대 5개 경로와 함께 푸시합니다. 이 알림은 기존 인라인 알림 스트립을 재사용하므로 새 소켓 프레임이나 토스트 핸들러는 추가되지 않았습니다. 세션 삭제 시 `clear_denials`를 호출하여 잔여물을 남기지 않습니다. 결정 경로는 변경되지 않습니다. 카운트는 가시성 용도로만 쓰이고, 빈 session id는 세지 않으며, 보고할 것이 없으면 드레인은 `None`을 반환합니다.
 
 ## 2. 진행 중인 스텝에 대한 wait-only 지시 (`agent/middlewares/todo_continuation/core.py`)
 
-플랜 연속 강제자는 TaskFlow 스텝 자식이 아직 실행 중이어도 "다음 미완료 작업을 계속하라"고 말했고, 에이전트는 네 개의 자식이 실행 중인 상태에서 완료를 선언할 수 있었습니다. `_has_in_flight_steps(flows)`가 참(스템이 `dispatched` 또는 `ready`)이면 게이트는 대신 `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]`를 선택합니다. `taskflow_step(action='wait_all')`를 호출하고, settle된 스텝을 `resume`하고, `taskflow_flow(action='finish')`로 플로우를 닫습니다. 모든 자식이 settle하기 전에는**완료를 선언하거나 새 작업을 시작하지 마십시오**. 진행 중인 스텝이 없으면 일반 연속 지시를 사용합니다. 전부 차단된 형태에는 blocked-only가 계속 적용됩니다(진행 중과 차단은 상호 배타적). 상태 블록과 보드 푸터는 유지됩니다. 지시는 결정을 좁힐 뿐 플랜의 나머지를 숨기지 않습니다.
+플랜 연속 강제자는 TaskFlow 스텝 자식이 아직 실행 중이어도 "다음 미완료 작업을 계속하라"고 말했고, 에이전트는 네 개의 자식이 실행 중인 상태에서 완료를 선언할 수 있었습니다. `_has_in_flight_steps(flows)`가 참(스템이 `dispatched` 또는 `ready`)이면 게이트는 대신 `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]`를 선택합니다. `taskflow(action='wait_all')`를 호출하고, settle된 스텝을 `resume`하고, `taskflow(action='finish')`로 플로우를 닫습니다. 모든 자식이 settle하기 전에는**완료를 선언하거나 새 작업을 시작하지 마십시오**. 진행 중인 스텝이 없으면 일반 연속 지시를 사용합니다. 전부 차단된 형태에는 blocked-only가 계속 적용됩니다(진행 중과 차단은 상호 배타적). 상태 블록과 보드 푸터는 유지됩니다. 지시는 결정을 좁힐 뿐 플랜의 나머지를 숨기지 않습니다.
 
 ## 3. 압축 시 리마인더 스냅샷 보존 (`agent/middlewares/reminder_catalog/dynamic.py`, `agent/middlewares/summarization/compression.py`)
 

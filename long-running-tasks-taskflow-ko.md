@@ -4,9 +4,9 @@
 >
 > [← 목차로 돌아가기](Home-ko)
 
-> TaskFlow는 SQLite(낙관적 락, WAL 모드) 기반의 턴 간 영속 태스크 플로우 관리 시스템입니다. 핵심 기능: 분리된 서브에이전트 단계 디스패치, DAG 기반 의존성 관리, 배치 병렬 디스패치, 유계 폴링 대기, 멱등 결과 주입. 세 개의 그룹화 도구가 16개 action의 완전한 라이프사이클 API를 구성하며 openclaw managedFlows 인터페이스와 대응됩니다: `taskflow_flow(action="create")` → `taskflow_step(action="run_task")` → `taskflow_step(action="dispatch")` / `taskflow_step(action="wait_all")` → `taskflow_step(action="resume")` → `taskflow_flow(action="finish")` / `taskflow_flow(action="fail")` / `taskflow_flow(action="cancel")`, 그리고 `taskflow_inspect(action="summary")`(읽기 전용 재조회), `taskflow_flow(action="set_waiting")`(대기 상태 전환), `taskflow_inspect(action="progress")`(진행 보고서), `taskflow_flow(action="budget")`(토큰/비용 예산), `taskflow_step(action="update_steps")`(단계 목록 전체 교체), `taskflow_inspect(action="list")`(세션 보드).
+> TaskFlow는 SQLite(낙관적 락, WAL 모드) 기반의 턴 간 영속 태스크 플로우 관리 시스템입니다. 핵심 기능: 분리된 서브에이전트 단계 디스패치, DAG 기반 의존성 관리, 배치 병렬 디스패치, 유계 폴링 대기, 멱등 결과 주입. 세 개의 그룹화 도구가 16개 action의 완전한 라이프사이클 API를 구성하며 openclaw managedFlows 인터페이스와 대응됩니다: `taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`, 그리고 `taskflow_inspect(action="summary")`(읽기 전용 재조회), `taskflow(action="set_waiting")`(대기 상태 전환), `taskflow_inspect(action="progress")`(진행 보고서), `taskflow(action="budget")`(토큰/비용 예산), `taskflow(action="update_steps")`(단계 목록 전체 교체), `taskflow_inspect(action="list")`(세션 보드).
 
-신뢰할 수 있는 소스: `agent/tools/taskflow/tools/*.py`, `agent/tools/taskflow/registry/store_sqlite.py`, `agent/tools/taskflow/config.py`. 스킬 참조: `skills/builtin/core/taskflow/SKILL.md`.
+신뢰할 수 있는 소스: `agent/tools/taskflow/tools/*.py`, `agent/tools/taskflow/registry/store_sqlite.py`, `agent/tools/taskflow/config.py`. 도구 schema가 실무 참조입니다. `taskflow` 스킬은 2026-12-02에 은퇴했습니다.
 
 ---
 
@@ -66,9 +66,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus, StepStatus 열거형, TERMINAL_STATUSES, TABLE_NAME
 
-├── step_judge.py            # StepJudge — 보조 LLM pass/retry/block 판정기
+├── self_eval.py             # 옵트인 1–10 점수 자기 평가(완료 판정기 아님)
 
-├── evidence_collector.py    # 판정 프롬프트용 세션/플로우 evidence 요약 렌더링
+├── evidence_collector.py    # 결정적 handoff 사실 확인 + evidence 요약
 
 ├── registry/
 
@@ -88,7 +88,7 @@ agent/tools/taskflow/
 
     ├── _shared.py            # DAG 헬퍼 + 충돌 재시도 영속화
 
-    ├── taskflow_merged.py    # 모델 면 디스패처: taskflow_flow / taskflow_step / taskflow_inspect
+    ├── taskflow_merged.py    # 모델 면 디스패처: taskflow / taskflow_inspect
 
     ├── taskflow_create.py    # 플로우 생성, 초기 리비전 1
 
@@ -132,13 +132,13 @@ agent/tools/taskflow/
 
 ```
 
-running ──→ waiting ──→ running (taskflow_step(action="resume") 경유)
+running ──→ waiting ──→ running (taskflow(action="resume") 경유)
 
-  │                       └──→ done    (taskflow_flow(action="finish"), 종단)
+  │                       └──→ done    (taskflow(action="finish"), 종단)
 
-  │                       └──→ failed  (taskflow_flow(action="fail"), 종단)
+  │                       └──→ failed  (taskflow(action="fail"), 종단)
 
-  │                       └──→ cancelled(taskflow_flow(action="cancel"), 종단)
+  │                       └──→ cancelled(taskflow(action="cancel"), 종단)
 
   └──→ done / failed / cancelled (running에서 직접)
 
@@ -158,19 +158,19 @@ blocked → ready → dispatched → done
 
 | ------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 
-| `blocked`     | 의존성이 아직 모두 `done`이 아님; `taskflow_step(action="run_task")`는 등록만, spawn 없음       | `taskflow_step(action="resume")`이 의존성 충족 시 언락                         |
+| `blocked`     | 의존성이 아직 모두 `done`이 아님; `taskflow(action="run_task")`는 등록만, spawn 없음       | `taskflow(action="resume")`이 의존성 충족 시 언락                         |
 
-| `ready`       | 의존성 충족, 디스패치 대기                                                       | `taskflow_step(action="dispatch")`가 디스패치                                  |
+| `ready`       | 의존성 충족, 디스패치 대기                                                       | `taskflow(action="dispatch")`가 디스패치                                  |
 
-| `dispatched`  | 분리된 자식 세션이 spawn됨, `child_session_key` 영속화됨                         | `taskflow_step(action="resume")`이 결과 주입                                    |
+| `dispatched`  | 분리된 자식 세션이 spawn됨, `child_session_key` 영속화됨                         | `taskflow(action="resume")`이 결과 주입                                    |
 
-| `done`        | 결과가 `taskflow_step(action="resume")`로 주입되었고 **설정된 품질 게이트를 모두 통과**         | (이 단계의 종단 상태)                                           |
+| `done`        | 결과가 `taskflow(action="resume")`로 주입되었고 **설정된 품질 게이트를 모두 통과**         | (이 단계의 종단 상태)                                           |
 
 | `failed`      | 확정적 실패: 호출자가 `step_outcome="failure"`를 선언했거나 `response_schema` 결과가 재시도 예산을 다 쓰고도 부적합 | (이 단계의 종단 상태. 의존 단계는 `blocked` 유지)               |
 
 | `skipped`     | `step_outcome="skipped"` 선언, 또는 의존성이 스킵/취소됨 (스킵은 하위로 전파)    | (이 단계의 종단 상태)                                           |
 
-| `cancelled`   | 단계가 끝나기 전에 `taskflow_flow(action="cancel")`이 플로우를 취소                             | (이 단계의 종단 상태)                                           |
+| `cancelled`   | 단계가 끝나기 전에 `taskflow(action="cancel")`이 플로우를 취소                             | (이 단계의 종단 상태)                                           |
 
 > `done`은 "결과가 주입되었고 그 단계에 설정된 품질 게이트를 모두 통과했다"는 뜻입니다. **기대가 아무것도 설정되지 않은** 경우(`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`)에는 예전 의미인 "결과가 주입됨"으로 퇴화하므로, 호출자가 `step_outcome="failure"`를 선언하지 않으면 실패한 자식도 `done`이 될 수 있습니다. 각 게이트가 무엇을 하는지 포함한 전체 규칙은 [판정 게이트](long-running-tasks-gates-ko)에 있습니다.
 
@@ -184,7 +184,7 @@ blocked → ready → dispatched → done
 
 단계가 **기대**를 가질 수 있고 resume 경로가 **실제**를 짝지어 기록하므로, "이 단계가 요구한 일을 했는가"를 플로우 상태만으로 답할 수 있습니다.
 
-기대 필드 (모두 선택 사항, `taskflow_step(action="run_task")`가 기록해 단계에 저장):
+기대 필드 (모두 선택 사항, `taskflow(action="run_task")`가 기록해 단계에 저장):
 
 | 필드                  | 의미                                                                                     |
 
@@ -204,7 +204,7 @@ blocked → ready → dispatched → done
 
 | `file_deps`           | 이 단계의 검증이 의존하는 프로젝트 상대 소스 파일. 다른 단계가 그중 하나를 쓰면 finish 시 재검증에서 이 단계가 우선됩니다. |
 
-실제 필드 (`taskflow_step(action="resume")`이 결과 항목에 기록):
+실제 필드 (`taskflow(action="resume")`이 결과 항목에 기록):
 
 | 필드                | 의미                                                                          |
 
@@ -218,7 +218,7 @@ blocked → ready → dispatched → done
 
 | `step_outcome`      | 호출자가 선언했을 때 기록 (`success` / `failure` / `partial` / `skipped` / `blocked`).    |
 
-두 품질 게이트는 이 순서로 연결되며 둘 다 단계 단위 선택 사항입니다 (정확한 실행 순서는 아래 `taskflow_step(action="resume")` 참조).
+두 품질 게이트는 이 순서로 연결되며 둘 다 단계 단위 선택 사항입니다 (정확한 실행 순서는 아래 `taskflow(action="resume")` 참조).
 
 ### 기존 단계 호환성
 
@@ -228,11 +228,11 @@ blocked → ready → dispatched → done
 
 ## 도구 패밀리 (3개 도구)
 
-### taskflow_flow(action="create")
+### taskflow(action="create")
 
 ```python
 
-async def taskflow_flow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
+async def taskflow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
                          deadline_hours: float | None = None, resumed_from: str | None = None) -> str
 
 ```
@@ -241,17 +241,17 @@ async def taskflow_flow(action="create", flow_id: str, description: str = "", in
 
 새 플로우가 이전 플로우를 **대체**할 때는 `resumed_from=<전임 flow_id>`를 전달합니다: 새 플로우는 `resumed_from`을 기록하고 전임자에는 `superseded_by`가 찍힙니다——[플로우 계보](#플로우-계보) 참조. 알 수 없는 전임자는 아무것도 생성하기 전에 거부되고, 자기 참조도 거부됩니다.
 
-리소스 상한 (여기서 강제, 초과 시 `Error:` 텍스트): 플로우당 최대 `TASKFLOW_INFRA["max_steps_per_flow"]` (20)단계, 세션당 최대 `TASKFLOW_INFRA["max_flows_per_session"]` (20)개의 **활성** 플로우 — running/waiting만 해당하며 완료/취소된 플로우는 슬롯을 반환합니다(대체된 플로우도 마찬가지). `taskflow_flow(action="plan")`은 플래너 호출을 소비하기 전에 동일한 플로우 수 상한을 적용합니다.
+리소스 상한 (여기서 강제, 초과 시 `Error:` 텍스트): 플로우당 최대 `TASKFLOW_INFRA["max_steps_per_flow"]` (20)단계, 세션당 최대 `TASKFLOW_INFRA["max_flows_per_session"]` (20)개의 **활성** 플로우 — running/waiting만 해당하며 완료/취소된 플로우는 슬롯을 반환합니다(대체된 플로우도 마찬가지). `taskflow(action="plan")`은 플래너 호출을 소비하기 전에 동일한 플로우 수 상한을 적용합니다.
 
-### taskflow_flow(action="plan")
+### taskflow(action="plan")
 
-TaskFlow 플래너에게 의존성 순서의 단계 목록을 요청하고, 안정 id `plan-<sha256(session_id + goal)[:10]>`로 플로우를 생성해 todo 루트를 바인딩한 뒤 **모든 초기 ready 단계를 자동 dispatch**합니다(의존성 없는 형제). 수동 `taskflow_step(action="dispatch")`와 같은 배치 경로를 사용합니다. `depends_on`이 충족되지 않은 단계는 `blocked`로 남습니다. 개별 spawn 실패는 fail-open이며 해당 단계는 `ready`로 남습니다. `TASKFLOW_INFRA["auto_dispatch_initial_ready"]`(기본 true)로 기존의 "검토 후 dispatch" 동작으로 되돌릴 수 있습니다. 반환되는 plan은 dispatch 이후 상태와 자동 dispatch된 id를 보여줍니다.
+TaskFlow 플래너에게 의존성 순서의 단계 목록을 요청하고, 안정 id `plan-<sha256(session_id + goal)[:10]>`로 플로우를 생성해 todo 루트를 바인딩한 뒤 **모든 초기 ready 단계를 자동 dispatch**합니다(의존성 없는 형제). 수동 `taskflow(action="dispatch")`와 같은 배치 경로를 사용합니다. `depends_on`이 충족되지 않은 단계는 `blocked`로 남습니다. 개별 spawn 실패는 fail-open이며 해당 단계는 `ready`로 남습니다. `TASKFLOW_INFRA["auto_dispatch_initial_ready"]`(기본 true)로 기존의 "검토 후 dispatch" 동작으로 되돌릴 수 있습니다. 반환되는 plan은 dispatch 이후 상태와 자동 dispatch된 id를 보여줍니다.
 
-### taskflow_step(action="run_task")
+### taskflow(action="run_task")
 
 ```python
 
-async def taskflow_step(action="run_task",
+async def taskflow(action="run_task",
     flow_id: str, task: str, label: str | None = None,
 
     expected_revision: int | None = None,
@@ -296,17 +296,17 @@ async def taskflow_step(action="run_task",
 
 - **기대 파라미터**는 단계에 저장되어 resume에서 적용됩니다: `response_schema`(spawn 계층에는 `output_schema`로 전달), `judge_criteria` / `judge_model`, `expected_params`, `input_bindings`.
 
-- **실행 메타데이터**는 자식에게 전달됩니다: `functional_role`(researcher / executor / reviewer / librarian / general), `step_model`, `step_timeout_seconds`. `priority`는 디스패치 순서 힌트입니다.
+- **실행 메타데이터**는 자식에게 전달됩니다: `functional_role`(researcher / executor / librarian / general), `step_model`, `step_timeout_seconds`. `priority`는 디스패치 순서 힌트입니다.
 
 - 주지 않은 필드는 단계에 기록되지 않습니다. 이것이 "기대가 없는 플로우는 폐루프 도입 전과 바이트 단위로 동일"한 이유입니다.
 
 - `step_id`, `child_session_key`, `revision`을 반환합니다(차단 시 `pending=[...]`로 미충족 의존성 목록).
 
-### taskflow_step(action="dispatch")
+### taskflow(action="dispatch")
 
 ```python
 
-async def taskflow_step(action="dispatch",
+async def taskflow(action="dispatch",
     flow_id: str, step_ids: list[str],
 
     expected_revision: int | None = None,
@@ -317,19 +317,19 @@ async def taskflow_step(action="dispatch",
 
 ```
 
-하나 이상의 현재 준비 완료 단계를 배치 디스패치. 단계가 `ready` 상태이거나, `blocked`이지만 의존성이 충족된 경우 디스패치 가능.
+하나 이상의 현재 준비 완료 단계를 배치 디스패치. 단계가 `ready` 상태이거나, `blocked`이지만 의존성이 충족된 경우(의존성이 **없는** 판단 차단 단계——판정이 멈춰 세웠거나 자식이 `budget_exhausted`로 끝난——포함) 디스패치 가능. 그 재디스패치가 지원되는 재시도 경로입니다(보통 `taskflow(action="update_steps")`로 작업을 고친 뒤).
 
-- **전부 아니면 전무 검증**: 모든 id를 spawn 전에 검증. 알 수 없는 id, 이미 디스패치/완료된 단계, 의존성 미충족 차단 단계는 전체 호출을 거부, spawn 0건.
+- **전부 아니면 전무 검증**: 모든 id를 spawn 전에 검증. 알 수 없는 id, 이미 디스패치/완료된 단계, 의존성 미충족 차단 단계는 전체 호출을 거부, spawn 0건. 거부 메시지는 아직 `done`이 아닌 상류 단계 id를 명시합니다.
 
 - **배치 중간 실패**: spawn이 배치 중간에 실패하면, 성공한 spawn을 1회 `update_flow`로 영속화하여 자식 에이전트를 누락하지 않음. 에러는 실패 및 디스패치된 단계 id를 명시.
 
 - 플로우급 `child_session_key`는 의도적으로 수정하지 않음——단계별 child key가 권위 소스.
 
-### taskflow_step(action="wait_all")
+### taskflow(action="wait_all")
 
 ```python
 
-async def taskflow_step(action="wait_all",
+async def taskflow(action="wait_all",
     flow_id: str, timeout_seconds: float = 300.0,
 
     poll_interval_seconds: float = 0.5,
@@ -344,15 +344,17 @@ async def taskflow_step(action="wait_all",
 
 - 알 수 없는/부재 중인 run은 완료된 것으로 간주(정지하지 않음).
 
-- 타임아웃 시 부분 보고서를 반환하며, 완료된 자식 에이전트를 `taskflow_step(action="resume")`으로 처리하고 `wait_all`을 다시 호출하도록 안내.
+- 타임아웃 시 부분 보고서를 반환하며, 완료된 자식 에이전트를 `taskflow(action="resume")`으로 처리하고 `wait_all`을 다시 호출하도록 안내.
+
+- 디스패치된 단계가 하나도 없으면 즉시 상태별 카운트와 다음 행동(ready / 의존성 충족된 blocked 디스패치, 상류 자식 resume, 종료된 플로우면 finish)을 반환합니다——빈 한 줄 응답이 아닙니다.
 
 - 레지스트리 시임(`get_run_by_child_session_key` / `is_live_unended_run`)은 지연 임포트되며 주입 가능하여 테스트 용이.
 
-### taskflow_step(action="resume")
+### taskflow(action="resume")
 
 ```python
 
-async def taskflow_step(action="resume",
+async def taskflow(action="resume",
     flow_id: str, child_session_key: str = "", result: str = "",
 
     expected_revision: int | None = None, token_usage: dict | None = None,
@@ -373,13 +375,13 @@ async def taskflow_step(action="resume",
 
 **실행 순서** — 게이트는 서로 연결되며 모두 단계 단위 선택입니다: `retry_policy`(분류된 실패 또는 `schema_validated=false`가 **판정 호출 전에** 대체 자식으로 재디스패치) → `response_schema`(Tier 1, 무료 검증; 불일치는 `schema_error` 재시도) → `judge_criteria` / `validation_criteria`(Tier 2, 보조 LLM 판정기) → 호출자가 선언한 `step_outcome`(이 모두에 우선). 판정·예산·증거 인식 판정 프롬프트·페일오픈 규칙·`done`의 실제 의미는 [판정 게이트](long-running-tasks-gates-ko)에 정리되어 있습니다.
 
-**DAG 기록**: 게이트를 통과하면 해당 단계를 `done`으로 만들고 `unlock_dependents()`를 호출해 의존성이 충족된 `blocked` 단계를 `ready`로 옮깁니다. `failed` 단계는 의존 단계를 `blocked`로 남기고, `skipped`/`cancelled` 단계는 `skipped`를 의존 단계로 전파합니다. 언락된 단계 id를 반환합니다. 쓰기는 충돌 재시도 시 이미 확정된 판정을 새로 읽은 상태에 재적용하므로 두 자식이 동시에 완료해도 두 결과 모두 착지합니다([이미 생성된 자식 에이전트를 동반한 충돌 재시도](#이미-생성된-자식-에이전트를-동반한-충돌-재시도) 참조). `auto_dispatch=True`(기본)이면 ready 집합 전체가 즉시 유계 동시 배치로 spawn됩니다——[자동 디스패치 웨이브](#자동-디스패치-웨이브-taskflow_stepactionresume) 참조. `auto_dispatch=False`면 언락만 하고 호출자가 `taskflow_step(action="dispatch")`로 명시적으로 처리합니다.
+**DAG 기록**: 게이트를 통과하면 해당 단계를 `done`으로 만들고 `unlock_dependents()`를 호출해 의존성이 충족된 `blocked` 단계를 `ready`로 옮깁니다. `failed` 단계는 의존 단계를 `blocked`로 남기고, `skipped`/`cancelled` 단계는 `skipped`를 의존 단계로 전파합니다. 언락된 단계 id를 반환합니다. 쓰기는 충돌 재시도 시 이미 확정된 판정을 새로 읽은 상태에 재적용하므로 두 자식이 동시에 완료해도 두 결과 모두 착지합니다([이미 생성된 자식 에이전트를 동반한 충돌 재시도](#이미-생성된-자식-에이전트를-동반한-충돌-재시도) 참조). `auto_dispatch=True`(기본)이면 ready 집합 전체가 즉시 유계 동시 배치로 spawn됩니다——[자동 디스패치 웨이브](#자동-디스패치-웨이브-taskflowactionresume) 참조. `auto_dispatch=False`면 언락만 하고 호출자가 `taskflow(action="dispatch")`로 명시적으로 처리합니다.
 
-### taskflow_flow(action="set_waiting")
+### taskflow(action="set_waiting")
 
 ```python
 
-async def taskflow_flow(action="set_waiting",
+async def taskflow(action="set_waiting",
     flow_id: str, wait_reason: str = "",
 
     expected_revision: int | None = None,
@@ -388,7 +390,7 @@ async def taskflow_flow(action="set_waiting",
 
 ```
 
-플로우를 `waiting` 상태로 전환하고 대기 사유를 기록. 대기 페이로드는 `taskflow_step(action="resume")`으로 클리어.
+플로우를 `waiting` 상태로 전환하고 대기 사유를 기록. 대기 페이로드는 `taskflow(action="resume")`으로 클리어.
 
 ### taskflow_inspect(action="summary")
 
@@ -408,11 +410,11 @@ async def taskflow_inspect(action="progress", flow_id: str) -> str
 
 읽기 전용 완료 보고: 완료율, 전체 상태 분포(`done` / `dispatched` / `ready` / `blocked` / `failed` / `skipped` / `cancelled`), 착수할 만한 다음 단계, 그리고 **Needs a decision** 목록 — `failed` / `blocked` / `skipped` / `cancelled` 단계를 기록된 이유와 함께 열거합니다. `done` 단계가 둘 이상 `dispatched_at`을 가질 때는 남은 시간 추정도 냅니다. 플로우는 절대 변경하지 않습니다.
 
-### taskflow_flow(action="budget")
+### taskflow(action="budget")
 
 ```python
 
-async def taskflow_flow(action="budget",
+async def taskflow(action="budget",
     flow_id: str, action: str = "query", token_budget: int | None = None,
 
     expected_revision: int | None = None,
@@ -423,11 +425,11 @@ async def taskflow_flow(action="budget",
 
 플로우의 토큰/비용 예산을 조회(`query`)하거나 설정(`set`)합니다. `query`는 `total_tokens`, `total_cost`, 예산, 남은 토큰, 상태(`ok` / 80%에서 `WARNING` / `EXCEEDED`)를 보고하고, `set`은 양의 `token_budget`을 요구하며 낙관적 락을 통해 기록합니다.
 
-### taskflow_step(action="update_steps")
+### taskflow(action="update_steps")
 
 ```python
 
-async def taskflow_step(action="update_steps",
+async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
@@ -436,7 +438,7 @@ async def taskflow_step(action="update_steps",
 
 ```
 
-플로우의 단계 목록을 전체 교체합니다(TaskFlow의 `todowrite`에 해당): 단계를 추가·삭제·재정렬하거나 `task`/`depends_on`을 다시 쓸 수 있습니다. 안전 규칙은 `dispatched` 단계를 해당 `child_session_key`에 묶어 두고 `done` 단계 재작성을 거부합니다. 자식이 아직 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 자식 키를 명시한 비차단 `Warning:`을 반환합니다.
+플로우의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 단계를 추가·삭제·재정렬하거나 `task`/`depends_on`을 다시 쓸 수 있습니다. 안전 규칙은 `dispatched` 단계를 해당 `child_session_key`에 묶어 두고 `done` 단계 재작성을 거부합니다. 자식이 아직 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 자식 키를 명시한 비차단 `Warning:`을 반환합니다.
 
 ### taskflow_inspect(action="list")
 
@@ -447,19 +449,19 @@ async def taskflow_inspect(action="list", status_filter: str = "active") -> str
 
 이 세션의 플로우에 대한 읽기 전용 보드: `"active"`(running + waiting), `"all"`(종단 상태 포함), 또는 정확한 상태 이름. 모든 읽기는 소유 `session_id`로 SQL 필터링되며, 렌더링된 표는 설명을 40자로 제한하고 flow 행의 `updated_at`을 읽습니다(값이 없는 구행은 기존 활동 스탬프로 폴백).
 
-### taskflow_flow(action="finish") / taskflow_flow(action="fail") / taskflow_flow(action="cancel")
+### taskflow(action="finish") / taskflow(action="fail") / taskflow(action="cancel")
 
 ```python
 
-async def taskflow_flow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
 
-async def taskflow_flow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
-async def taskflow_flow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
 ```
 
-종단 전환. `finish`는 `summary`, `fail`은 `failure_reason`, `cancel`은 `cancel_reason`을 기록합니다. 디스패치된 자식 세션은 계속 돌 수 있지만, 플로우가 종단 상태가 되면 `taskflow_step(action="resume")`은 모든 결과를 거부합니다. finish/fail/cancel 전에 주입해야 합니다.
+종단 전환. `finish`는 `summary`, `fail`은 `failure_reason`, `cancel`은 `cancel_reason`을 기록합니다. 디스패치된 자식 세션은 계속 돌 수 있지만, 플로우가 종단 상태가 되면 `taskflow(action="resume")`은 모든 결과를 거부합니다. finish/fail/cancel 전에 주입해야 합니다.
 
-`finish`는 DONE 전환을 네 검사로 순서대로 지킵니다——**A** 모든 단계가 `done` 또는 `blocked`; **B** 미해결 단계를 남기지 않음(`failed`·`skipped`·`cancelled`·`blocked`는 id와 기록된 이유와 함께 보고); **C** 플로우 증거에 `FAIL`도 `[stale]` 행도 없음; **E** 옵트인 목표 판정(플로우 단계 수가 `GOAL_GATE["min_steps"]`(3) 이상일 때만). 모든 게이트는 페일오픈이며, 거부 문구와 목표 게이트의 계약은 [판정 게이트](long-running-tasks-gates-ko)에 정리되어 있습니다.
+`finish`는 DONE 전환을 여러 검사로 순서대로 지킵니다——**A** 모든 단계가 `done` 또는 `blocked`; **B** 미해결 단계를 남기지 않음(`failed`·`skipped`·`cancelled`·`blocked`는 id와 기록된 이유와 함께 보고); **C** `evidence_reconciliation`——Phase 1은 handoff/원장 모순과 `FAIL`/`[broken]`/`[stale]` 행을 결정적으로 거부하고, 원장 불가독 시 `evidence_unavailable`로 하드 거부합니다(비어 있고 읽을 수 있는 원장만 통과). Phase 2는 옵트인 목표 판정(구 Gate E를 흡수)으로 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상일 때만 실행됩니다. 리플레이와 Phase 2는 페일오픈이지만 Phase 1 증거 읽기는 예외입니다. 거부 문구와 Phase 2 계약은 [판정 게이트](long-running-tasks-gates-ko)에 정리되어 있습니다.
 
 `cancel`은 종단화 전에 아직 끝나지 않은 모든 단계를 `cancelled`(취소 이유 포함)로 만듭니다. 플로우가 끝난 뒤에도 단계 상태가 `ready` / `dispatched` / `blocked`를 주장하지 않게 하기 위해서입니다.
 
@@ -505,23 +507,23 @@ DAG 필드는 완전히 `state_json` 내에 존재(DB 마이그레이션 불필�
 
 ### 합성 — `aggregate_deps`
 
-`taskflow_step(action="run_task")`에 `aggregate_deps=true`를 넘기면 합성 단계가 의존성 단계의 기록된 결과를 디스패치되는 작업 텍스트 뒤에 받습니다. 집계는 `agent/tools/taskflow/tools/_shared.py::build_task_with_dep_results(step, steps, results)`가 구성합니다. `depends_on` 순서로 각 의존성 단계의 `child_session_key`를 flow의 `{child_session_key, result, result_hash}` 원장과 대조해 `## Upstream Results` 제목 아래에 덧붙입니다. 기록된 결과가 없는 의존성은 `no result recorded` 자리표시자가 됩니다.
+`taskflow(action="run_task")`에 `aggregate_deps=true`를 넘기면 합성 단계가 의존성 단계의 기록된 결과를 디스패치되는 작업 텍스트 뒤에 받습니다. 집계는 `agent/tools/taskflow/tools/_shared.py::build_task_with_dep_results(step, steps, results)`가 구성합니다. `depends_on` 순서로 각 의존성 단계의 `child_session_key`를 flow의 `{child_session_key, result, result_hash}` 원장과 대조해 `## Upstream Results` 제목 아래에 덧붙입니다. 기록된 결과가 없는 의존성은 `no result recorded` 자리표시자가 됩니다.
 
-플래그는 단계에 저장되므로 `taskflow_step(action="dispatch")`, StepJudge 재시도, 재시도 정책 경로가 저장된 `task`를 재작성하지 않고 집계를 다시 도출합니다. 기본값(`aggregate_deps` 없음 또는 false)은 디스패치 텍스트를 변경하지 않습니다.
+플래그는 단계에 저장되므로 `taskflow(action="dispatch")`, CompletionJudge의 `failed` 재시도, 재시도 정책 경로가 저장된 `task`를 재작성하지 않고 집계를 다시 도출합니다. 기본값(`aggregate_deps` 없음 또는 false)은 디스패치 텍스트를 변경하지 않습니다.
 
 ## 병렬 단계 실행
 
 두 도구가 독립 단계의 병렬 실행을 지원:
 
-### 배치 디스패치 (`taskflow_step(action="dispatch")`)
+### 배치 디스패치 (`taskflow(action="dispatch")`)
 
-모든 spawn 이전에 배치 전체를 검증(전부 아니면 전무). 이후 배치는 공유 `_dispatch.dispatch_child` 시임을 통해 **동시에** spawn하며, 동시 실행 수는 `TASKFLOW_INFRA["max_parallel_dispatch"]`(기본 2: SUBAGENT 레인이 전역 배압이고, 이 상한은 동시에 몇 개의 spawn 호출이 비행 중인지만 결정)로 제한됩니다. 하나의 spawn 실패가 더 이상 형제 단계를 중단시키지 않습니다——성공한 자식은 모두 1회의 `update_flow`로 영속화되고, 실패한 단계 id는 모두 응답에 명시됩니다(`Error: dispatch failed for step_id(s) …; dispatched=[…]`). 실패한 단계에는 영속 마커 `last_spawn_error`(+ `last_spawn_failed_at`)가 붙습니다——하나라도 spawn했다면 같은 쓰기에, 전멸이면 마커 전용 쓰기에——성공한 dispatch는 둘 다 지우므로 board가 "재시도 대상"과 "다음 자동 wave가 시작할 작업"을 구분할 수 있습니다. `apply_dispatched_steps()` 헬퍼가 신규 조회된 단계 리스트에 기록된 디스패치 단계 페이로드를 재적용하며, `step_id`로 매칭——spawn된 자식 에이전트가 동시 쓰기로 인한 단계 리스트 재작성에 의해 유실되지 않음. `max_parallel_dispatch = 1`은 역사적인 순차 동작을 정확히 복원합니다.
+모든 spawn 이전에 배치 전체를 검증(전부 아니면 전무). 이후 배치는 공유 `_dispatch.dispatch_child` 시임을 통해 **동시에** spawn하며, 동시 실행 수는 `TASKFLOW_INFRA["max_parallel_dispatch"]`(기본 4, 3-4개 분기 팬아웃에 맞춤: SUBAGENT 레인이 전역 배압이고, 이 상한은 동시에 몇 개의 spawn 호출이 비행 중인지만 결정)로 제한됩니다. 하나의 spawn 실패가 더 이상 형제 단계를 중단시키지 않습니다——성공한 자식은 모두 1회의 `update_flow`로 영속화되고, 실패한 단계 id는 모두 응답에 명시됩니다(`Error: dispatch failed for step_id(s) …; dispatched=[…]`). 실패한 단계에는 영속 마커 `last_spawn_error`(+ `last_spawn_failed_at`)가 붙습니다——하나라도 spawn했다면 같은 쓰기에, 전멸이면 마커 전용 쓰기에——성공한 dispatch는 둘 다 지우므로 board가 "재시도 대상"과 "다음 자동 wave가 시작할 작업"을 구분할 수 있습니다. `apply_dispatched_steps()` 헬퍼가 신규 조회된 단계 리스트에 기록된 디스패치 단계 페이로드를 재적용하며, `step_id`로 매칭——spawn된 자식 에이전트가 동시 쓰기로 인한 단계 리스트 재작성에 의해 유실되지 않음. `max_parallel_dispatch = 1`은 역사적인 순차 동작을 정확히 복원합니다.
 
-### 자동 디스패치 웨이브 (`taskflow_step(action="resume")`)
+### 자동 디스패치 웨이브 (`taskflow(action="resume")`)
 
-resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작합니다(`auto_dispatch=True`, 기본값): `newly_ready ∪ all_ready` — 이번에 unlock한 하류와 이전부터 `ready`였지만 dispatch되지 않은 형제 — 를 같은 시임과 같은 `max_parallel_dispatch` 상한으로 동시에 spawn합니다. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`(기본 true)가 넓은 스캔을 제어하며, false(또는 `auto_dispatch=False`)면 기존의 "unlock만/새로 unlock된 집합만" 동작으로 돌아갑니다. spawn된 자식 키는 CAS 재시도 쓰기(`update_flow_with_conflict_retry`)로 영속화되므로 동시 쓰기가 그것들을 떨어뜨릴 수 없습니다. 각 단계의 디스패치 방식은 `taskflow_step(action="dispatch")`와 완전히 동일합니다(작업 바인딩 + 판정 피드백). 실패는 보고될 뿐 예외가 되지 않습니다: spawn하지 못한 단계는 `ready`로 남고 resume의 응답에 `auto_dispatch_failed=<step_id>: <error>`가 붙어 수동 재시도할 수 있으며, `last_spawn_error` 마커가 붙어 board가 계속 재시도 대상으로 표시합니다(나중에 성공하면 마커가 지워집니다). 이미 dispatched된 단계는 걸러지고 플로우 락 안에서 다시 확인되므로 넓은 스캔에서도 spawn은 정확히 한 번입니다.
+resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작합니다(`auto_dispatch=True`, 기본값): `newly_ready ∪ all_ready` — 이번에 unlock한 하류와 이전부터 `ready`였지만 dispatch되지 않은 형제 — 를 같은 시임과 같은 `max_parallel_dispatch` 상한으로 동시에 spawn합니다. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`(기본 true)가 넓은 스캔을 제어하며, false(또는 `auto_dispatch=False`)면 기존의 "unlock만/새로 unlock된 집합만" 동작으로 돌아갑니다. spawn된 자식 키는 CAS 재시도 쓰기(`update_flow_with_conflict_retry`)로 영속화되므로 동시 쓰기가 그것들을 떨어뜨릴 수 없습니다. 각 단계의 디스패치 방식은 `taskflow(action="dispatch")`와 완전히 동일합니다(작업 바인딩 + 판정 피드백). 실패는 보고될 뿐 예외가 되지 않습니다: spawn하지 못한 단계는 `ready`로 남고 resume의 응답에 `auto_dispatch_failed=<step_id>: <error>`가 붙어 수동 재시도할 수 있으며, `last_spawn_error` 마커가 붙어 board가 계속 재시도 대상으로 표시합니다(나중에 성공하면 마커가 지워집니다). 이미 dispatched된 단계는 걸러지고 플로우 락 안에서 다시 확인되므로 넓은 스캔에서도 spawn은 정확히 한 번입니다.
 
-### 유계 폴링 대기 (`taskflow_step(action="wait_all")`)
+### 유계 폴링 대기 (`taskflow(action="wait_all")`)
 
 플로우 스코프: 이 플로우의 디스패치된 단계에 기록된 자식 세션만 폴링. 무관한 백그라운드 자식 에이전트로 인해 차단되지 않음. 폴링 간격에 하한 설정(최소 `0.05s`). 알 수 없는/부재 중인 run은 완료된 것으로 간주(정지하지 않음). 타임아웃 시 부분 보고서 반환.
 
@@ -535,7 +537,7 @@ resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작
 
 ## 멱등 리줌
 
-`taskflow_step(action="resume")`은 `(child_session_key, result)` 쌍을 SHA-256으로 16 헥스 문자로 잘라 지문화. 주입 전에 플로우의 `results` 리스트에 동일한 `result_hash`가 이미 존재하는지 확인. 존재하는 경우, 호출은 no-op: 재주입도 리비전 증분도 수행하지 않음. 이를 통해 announce 파이프라인의 중복 배달이 안전해짐——중복 배달이 상태를 손상시키지 않음.
+`taskflow(action="resume")`은 `(child_session_key, result)` 쌍을 SHA-256으로 16 헥스 문자로 잘라 지문화. 주입 전에 플로우의 `results` 리스트에 동일한 `result_hash`가 이미 존재하는지 확인. 존재하는 경우, 호출은 no-op: 재주입도 리비전 증분도 수행하지 않음. 이를 통해 announce 파이프라인의 중복 배달이 안전해짐——중복 배달이 상태를 손상시키지 않음.
 
 ---
 
@@ -563,11 +565,11 @@ resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작
 
 | ---- | --------- | ---- |
 
-| `resumed_from` | 플로우 생성 시(`taskflow_flow(action="create", resumed_from=…)`) | 이 플로우가 이어받는 전임 flow_id |
+| `resumed_from` | 플로우 생성 시(`taskflow(action="create", resumed_from=…)`) | 이 플로우가 이어받는 전임 flow_id |
 
 | `superseded_by` | 후속 생성 시, 전임자에 각인 | 이 플로우를 대체한 후속 flow_id |
 
-기록 지점은 **생성** 경로이며 `taskflow_flow(action="replan")`이 아닙니다: replan은 플로우의 남은 단계를 **제자리에서** 재생성하고(동일 `flow_id`에 `update_flow_with_conflict_retry` 실행) 새 플로우를 분기하지 않으므로 기록할 계보가 없습니다. `taskflow_flow(action="finish")`는 두 컬럼 모두 건드리지 않습니다——완료는 종단 상태이지 대체가 아닙니다.
+기록 지점은 **생성** 경로이며 `taskflow(action="replan")`이 아닙니다: replan은 플로우의 남은 단계를 **제자리에서** 재생성하고(동일 `flow_id`에 `update_flow_with_conflict_retry` 실행) 새 플로우를 분기하지 않으므로 기록할 계보가 없습니다. `taskflow(action="finish")`는 두 컬럼 모두 건드리지 않습니다——완료는 종단 상태이지 대체가 아닙니다.
 
 귀결: `get_active_flows_sync`는 대체된 플로우를 제외합니다(상태가 여전히 `running`/`waiting`이어도——계속 엔포서, 진행 패널, 세션별 플로우 수 상한이 모두 이 읽기 지점을 통과합니다). 반면 `get_all_flows_sync(session_id, "all")`은 역포인터와 함께 여전히 표시합니다——이력 뷰는 그것을 유지합니다. `taskflow_inspect(action="summary")`는 두 포인터를 렌더링합니다(`resumed_from: …`, `superseded_by: …`). 역포인터 쓰기는 일반 세션 스코프 UPDATE이며 `expected_revision`을 **의도적으로 올리지 않습니다**: 계보는 메타데이터이고, 전임자의 리비전을 보유한 호출자를 무효화해서는 안 되기 때문입니다.
 
@@ -595,6 +597,6 @@ resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작
 
 - **`done` ≠ 성공**: 단계 `done`은 "결과가 주입되었고 **그 단계에 설정된 품질 게이트를 모두 통과했다**"는 뜻입니다. **기대가 아무것도 설정되지 않은** 경우(`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`)에는 예전 의미로 퇴화하므로, 호출자가 `step_outcome="failure"`를 선언하지 않으면 실패한 자식이 `done`이 됩니다. 폐루프가 실패를 잡게 하려면 기대를 선언하거나(`response_schema` 검증은 판정기 호출 전에 무료로 실행됩니다) 결과를 선언하십시오. `failed`는 의존 단계를 막고, `retry_policy`는 예산이 남는 동안 종료된 자식을 재디스패치합니다(판정기는 `block` 판정이나 예산 소진 시 `blocked`를 붙입니다). 각 게이트가 무엇을 하는지 포함한 전체 규칙은 [판정 게이트](long-running-tasks-gates-ko)에 있습니다.
 
-- **`taskflow_step(action="wait_all")` 타임아웃은 유계 폴링**: 완료되지 않는 자식 세션이 자동으로 플로우를 실패시키지 않음. 타임아웃은 부분 보고서 반환.
+- **`taskflow(action="wait_all")` 타임아웃은 유계 폴링**: 완료되지 않는 자식 세션이 자동으로 플로우를 실패시키지 않음. 타임아웃은 부분 보고서 반환.
 
 - **단계 id는 순차 할당**: 등록 시 `step-{len(steps)+1}` 할당. 단계가 동시에 추가되는 경우, id는 충돌 재시도 시 `build_state` 내에서 재계산.

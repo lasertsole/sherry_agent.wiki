@@ -4,7 +4,7 @@
 >
 > [← Back to index](Home)
 
-> A session-scoped, lightweight planning and enforcement layer built on top of the existing TaskFlow system. It is **not a task engine**, **not a DAG**, and **does not implement a scheduler**. Session-level plans are managed by `todowrite` / `todoread` (compression-immune via the per-turn system-reminder block). Cross-session, durable, subagent-dispatching execution is owned by **TaskFlow** (`depends_on`, `blocked/ready/dispatched/done`, `taskflow_step(action="dispatch")`, `taskflow_step(action="wait_all")`). The two layers are linked by `flow_id` / `step_id`; a single state has one authoritative source — no cross-layer duplication.
+> A session-scoped, lightweight planning and enforcement layer built on top of the existing TaskFlow system. It is **not a task engine**, **not a DAG**, and **does not implement a scheduler**. Session-level plans are managed by `todo` / `todo` (compression-immune via the per-turn system-reminder block). Cross-session, durable, subagent-dispatching execution is owned by **TaskFlow** (`depends_on`, `blocked/ready/dispatched/done`, `taskflow(action="dispatch")`, `taskflow(action="wait_all")`). The two layers are linked by `flow_id` / `step_id`; a single state has one authoritative source — no cross-layer duplication.
 
 ---
 
@@ -27,7 +27,7 @@
   - [E2: Tool Description Enforcement — Format + Delegation Rules](long-running-tasks-todolist-enforcement#e2-tool-description-enforcement--format--delegation-rules)
   - [E3: Continuation Enforcer — Post-Turn Closure Core ★★](long-running-tasks-todolist-enforcement#e3-continuation-enforcer--post-turn-closure-core-)
   - [E4: Transition Barrier — Dual Insurance](long-running-tasks-todolist-enforcement#e4-transition-barrier--dual-insurance)
-  - [E5: Sisyphus doctrine (prompt-only; runtime gate is completion drain) ★★](long-running-tasks-todolist-enforcement#e5-sisyphus-completion-contract-)
+  - [E5: Completion Verification Contract (prompt-only; runtime gate is completion drain) ★★](long-running-tasks-todolist-enforcement#e5-completion-verification-contract-)
   - [E6: Delegation Routing — Todo & Subagent Linkage ★](long-running-tasks-todolist-enforcement#e6-delegation-routing--todo--subagent-linkage-)
   - [E7: Intent Recognition & Guidance — Pre-Trigger ★★](long-running-tasks-todolist-enforcement#e7-intent-recognition--guidance--pre-trigger-)
 - [Frontend](#frontend)
@@ -44,9 +44,9 @@
 | Scope       | Single session, lightweight                                             | Cross-session, durable                                                                    |
 | State       | todo `content/status/priority/category/delegation`                      | step `depends_on/status/child_session_key/results`                                        |
 | Persistence | `registry.db` (`todos` table)                                              | `registry.db` (`task_flows` table) + flow `state_json`                                                |
-| Injection   | System prompt block (rebuilt after every compression, naturally immune) | Tool return text (`taskflow_inspect(action="summary")` re-read)                                             |
+| Injection   | Per-turn `todo_block` system-reminder from live state (snapshot + reset across compression) | Tool return text (`taskflow_inspect(action="summary")` re-read)                                             |
 | Main duty   | Planning, visibility, discipline enforcement (E1–E7)                    | Dependency satisfaction, block/unlock, parallel dispatch, bounded wait, result injection  |
-| Scheduling? | No                                                                      | Yes (`taskflow_step(action="run_task")` / `taskflow_step(action="dispatch")` / `taskflow_step(action="wait_all")` / `taskflow_step(action="resume")`) |
+| Scheduling? | No                                                                      | Yes (`taskflow(action="run_task")` / `taskflow(action="dispatch")` / `taskflow(action="wait_all")` / `taskflow(action="resume")`) |
 
 One-liner: **the planning & discipline layer is responsible for "think clearly, keep track, force completion"; TaskFlow is responsible for "actually run, cross-session, manage dependencies".**
 
@@ -54,8 +54,8 @@ One-liner: **the planning & discipline layer is responsible for "think clearly, 
 
 | Concern                                     | Authority             | Notes                                                               |
 | ------------------------------------------- | --------------------- | ------------------------------------------------------------------- |
-| Whether a todo is complete                  | `registry.db`            | Only `todowrite` can change todo status                             |
-| Whether a step is complete / deps satisfied | TaskFlow `state_json` | Only `taskflow_step(action="resume")` can mark a step `done` and unlock successors |
+| Whether a todo is complete                  | `registry.db`            | Only `todo` can change todo status                             |
+| Whether a step is complete / deps satisfied | TaskFlow `state_json` | Only `taskflow(action="resume")` can mark a step `done` and unlock successors |
 | Whether a child session is still running    | subagent registry     | `get_run_by_child_session_key` + `is_live_unended_run`              |
 | Plan file progress (checkboxes)             | `workspace/sessions/<id>/plans/*.md` | Orchestrator edits `- [ ]` → `- [x]`                                |
 | Execution evidence                          | `src/data/registry.db` (`evidence_events` table) | SQLite `EvidenceLedger` (shared, WAL, retention/purge)   |
@@ -94,11 +94,16 @@ Each Checkbox → decomposed into atomic sub-tasks → delegated to subagent wor
 
 The "Wave" here is a **narrative unit in the plan file**, not a todolist scheduling data structure. "When can the next step be dispatched" is determined by TaskFlow's `depends_on` + `blocked/ready` status.
 
-**Core principle** (`ulw-execute/SKILL.md:6-8`):
+**Historical doctrine** (the `ulw-execute` skill, retired 2026-12-02 together with the `todolist` / `taskflow` skills):
 
 > YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 > YOU DO NOT WRITE CODE. YOU DO NOT EDIT PRODUCT FILES.
 > EVERY unit of implementation MUST be delegated to a spawned subagent.
+
+Current steering does NOT enforce this: the main agent may implement a small,
+well-scoped change directly and delegates when that is faster or safer
+(`agent/middlewares/task_intent/core.py`). The operational contract lives in the
+tool schemas and the `todo` fan-out reminder.
 
 Does not rely on model self-discipline. A 7-layer enforcement forms a closed loop:
 
@@ -112,7 +117,7 @@ Before (message arrives)    During                     After
 │ model     │  │ #d barrier         │  │ + recovery mode      │
 │ inject    │  └────────────────────┘  └──────────────────────┘
 └──────────┘  ┌────────────────────┐  ┌──────────────────────┐
-┌──────────┐  │ E1 System prompt   │  │ E5 Sisyphus verify ★★│
+┌──────────┐  │ E1 System prompt   │  │ E5 completion verify │
 │ E2 Tool  │  │ orchestrator       │  │ DoneClaim →          │
 │ desc      │  │ doctrine           │  │ AdversarialVerify →  │
 │ MANDATORY │  │ + hook notice      │  │ FullyDone             │
@@ -136,16 +141,16 @@ Layer 8  │ Frontend State    │ useTodoList.ts (module singleton) + grouped b
 Layer 7  │ Realtime Comm     │ WS: todo_updated push + todo_refresh reconnect
 Layer 6  │ Compression Guard │ DynamicReminderMiddleware injects current todos + boulder as per-turn reminders
 Layer 5  │ DAG Execution     │ Provided by TaskFlow: depends_on + blocked/ready/dispatched/done
-Layer 4  │ Orchestration     │ ulw-execute: plan→checkbox→sub-task→worker→verify, calls TaskFlow
-Layer 3  │ Tools             │ todowrite + todoread (DAG executed by taskflow_* tool family)
+Layer 4  │ Orchestration     │ plan → todos → taskflow dispatch / sessions_spawn → verify   
+Layer 3  │ Tools             │ todo + todo (DAG executed by taskflow_* tool family)
 Layer 2  │ Service           │ TodoService (EvidenceLedger moved to `pub_base/`, shared; DAG queries delegated to TaskFlow)
 Layer 1  │ Data Storage      │ registry.db (WAL, todos + evidence tables) + boulder.json + plans/*.md
 ─────────│──────────────────│
 E1       │ System Prompt     │ AGENTS.md: MANDATORY orchestrator doctrine
-E2       │ Tool Description  │ todowrite docstring format rules
+E2       │ Tool Description  │ todo docstring format rules
 E3       │ Continuation ★★  │ after_agent middleware: idle+incomplete→auto-continue
 E4       │ Transition Barrier│ TaskFlow step not done / subagent running → block completed
-E5       │ Sisyphus Verify  │ Doctrine only: DoneClaim → AdversarialVerify → FullyDone (runtime gate = evidence drain)
+E5       │ Completion Verify│ Doctrine only: DoneClaim → AdversarialVerify → FullyDone (runtime gate = evidence drain)
 E6       │ Delegation Route  │ #a fan-out + #b category route + #c delegation cmd + #d barrier
 E7       │ Intent Recognizer│ before_model: arming (no plan + task intent) + plan-active reminder
 ```
@@ -213,7 +218,7 @@ runs before this write, so cleanup never disarms it.
 
 ## Tool Layer
 
-### todowrite — Full Replacement or Local Actions
+### todo — Full Replacement or Local Actions
 
 Every todo carries a stable `todo_id`, rendered as `#N` in the system reminder and in read-back JSON. `position` is only the display order; local actions address `todo_id`, so an insertion never makes an id drift.
 
@@ -226,11 +231,11 @@ Every todo carries a stable `todo_id`, rendered as `#N` in the system reminder a
 
 The tool returns the updated row/list as JSON and pushes `todo_updated`; a missing id returns the current valid list with `#N` markers so the model can retry.
 
-### todoread — Explicit Read
+### todo — Explicit Read
 
 ```python
-@tool("todoread")
-async def todoread(
+@tool("todo")
+async def todo(
     session_id: Annotated[str, InjectedState("session_id")] = "",
 ) -> str:
     """Read the current todo list from database. Use when unsure of current state."""
@@ -244,13 +249,13 @@ async def todoread(
 def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
-        t.metadata = {"scope": "main_only"}
-        if t.name == "todowrite":
+        t.metadata = {"scope": "both"}
+        if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
-                "replace", "patch", "reattach", "list_orphans",
+                "replace", "patch", "reattach", "list_orphans", "read",
             )
-    todowrite.description += _TODOWRITE_FORMAT_RULES  # E2 format rules
+    todo.description += _TODOWRITE_FORMAT_RULES  # E2 format rules
     return list(_TODOLIST_TOOLS)
 ```
 
@@ -281,9 +286,9 @@ Phase 2: Create/update Boulder state → write boulder.json, register phases/tas
 Phase 3: Execute next checkbox (scheduling delegated to TaskFlow)
   → Find first unchecked checkbox
   → Decompose into atomic sub-tasks
-  → Register as TaskFlow steps: taskflow_step(action="run_task", flow_id, task, depends_on=[...])
-  → Blocked steps not dispatched; ready steps via taskflow_step(action="dispatch")
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume") (inject result, unlock successors)
+  → Register as TaskFlow steps: taskflow(action="run_task", flow_id, task, depends_on=[...])
+  → Blocked steps not dispatched; ready steps via taskflow(action="dispatch")
+  → taskflow(action="wait_all") → taskflow(action="resume") (inject result, unlock successors)
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: Verify and record evidence → 5 gates → `src/data/registry.db` (`evidence_events` table)
 Phase 5: Mark progress → edit checkbox - [ ] → - [x], continue without asking
@@ -291,24 +296,24 @@ Phase 5: Mark progress → edit checkbox - [ ] → - [x], continue without askin
 
 ### Plan → TaskFlow Mapping
 
-1. `taskflow_flow(action="create", flow_id, description, initial_state)` — create the flow.
-2. `taskflow_step(action="run_task", flow_id, task, depends_on=[...])` — register steps:
+1. `taskflow(action="create", flow_id, description, initial_state)` — create the flow.
+2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — register steps:
    - No deps → immediately `dispatched` (child session spawned).
    - Deps unsatisfied → `blocked`, not dispatched. Unknown dep id → error, no state change.
-3. `taskflow_step(action="resume", flow_id, child_session_key, result)` — inject result:
+3. `taskflow(action="resume", flow_id, child_session_key, result)` — inject result:
    - Step becomes `done`; dependent `blocked` steps unlock to `ready` (returned).
    - `auto_dispatch=True` (the default) spawns the whole ready set immediately; pass `auto_dispatch=False` to only unlock.
-4. `taskflow_step(action="dispatch", flow_id, step_ids)` — batch parallel dispatch ready steps.
-5. `taskflow_step(action="wait_all", flow_id, timeout, poll_interval)` — wait for dispatched children to settle.
-6. `taskflow_flow(action="finish", flow_id, summary)` — wrap up; `taskflow_inspect(action="summary")` anytime for re-read.
+4. `taskflow(action="dispatch", flow_id, step_ids)` — batch parallel dispatch ready steps.
+5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — wait for dispatched children to settle.
+6. `taskflow(action="finish", flow_id, summary)` — wrap up; `taskflow_inspect(action="summary")` anytime for re-read.
 
 ### Step State Machine (TaskFlow Authority)
 
 ```
 blocked (deps not all done; run_task only registers, no spawn)
-  → ready (deps satisfied, awaiting dispatch; unlocked by taskflow_step(action="resume"))
+  → ready (deps satisfied, awaiting dispatch; unlocked by taskflow(action="resume"))
   → dispatched (detached child session spawned, child_session_key persisted)
-  → done (result injected via taskflow_step(action="resume"))
+  → done (result injected via taskflow(action="resume"))
 ```
 
 ### HTN → TaskFlow Capability Mapping
@@ -318,18 +323,18 @@ blocked (deps not all done; run_task only registers, no spawn)
 | Inter-checkbox dependencies     | step `depends_on` (step-id list, e.g. `["step-1"]`)                      |
 | Wave / wave index               | No explicit wave; `ready` status = "current wave"                        |
 | Node status                     | `status ∈ {blocked, ready, dispatched, done}` in `state_json`            |
-| Frontier (executable items)     | `ready` status + `taskflow_step(action="dispatch")` validates `deps_satisfied`          |
-| Block when deps unsatisfied     | `taskflow_step(action="run_task", ..., depends_on=[...])` registers `blocked`, no spawn |
-| Unlock successors on completion | `taskflow_step(action="resume")` marks step `done` + `unlock_dependents`                |
-| Parallel dispatch               | `taskflow_step(action="dispatch", flow_id, step_ids)` batch dispatch ready steps        |
-| Wait for parallel children      | `taskflow_step(action="wait_all", ...)` flow-scoped bounded poll                        |
+| Frontier (executable items)     | `ready` status + `taskflow(action="dispatch")` validates `deps_satisfied`          |
+| Block when deps unsatisfied     | `taskflow(action="run_task", ..., depends_on=[...])` registers `blocked`, no spawn |
+| Unlock successors on completion | `taskflow(action="resume")` marks step `done` + `unlock_dependents`                |
+| Parallel dispatch               | `taskflow(action="dispatch", flow_id, step_ids)` batch dispatch ready steps        |
+| Wait for parallel children      | `taskflow(action="wait_all", ...)` flow-scoped bounded poll                        |
 | Re-read DAG status              | `taskflow_inspect(action="summary", flow_id)` renders per-step status + counts             |
 
 ### Parallel Delivery Channel Decision
 
 | Topology                                 | Condition                               | Strategy                                                                  |
 | ---------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------- |
-| Independent channels → parallel workers  | Separate files, no shared contracts     | One parallel spawn burst (`taskflow_step(action="dispatch")`)                            |
+| Independent channels → parallel workers  | Separate files, no shared contracts     | One parallel spawn burst (`taskflow(action="dispatch")`)                            |
 | Ordered dependency channel → wave serial | C needs A and B first                   | Wait for predecessor `done` then execute (`depends_on` + `resume` unlock) |
 | Overlapping channels → team              | Same module/contract, concurrent faster | Serialize or manually coordinate                                          |
 
@@ -337,7 +342,7 @@ blocked (deps not all done; run_task only registers, no spawn)
 
 ## Compression Protection Layer
 
-The `build_system_prompt()` is re-called by the `Summarization` middleware after every context compression. Injecting current todos + boulder state here is naturally immune to compression.
+Current todos + boulder state are injected every turn as `todo_block` / `boulder` reminders by `DynamicReminderMiddleware`, not baked into the cached system prompt. Compression takes a live snapshot and resets the catalog hash state, so the next turn re-anchors from SQLite instead of replaying a stale block.
 
 ### Injection Content
 
@@ -389,7 +394,7 @@ def _build_todo_block(session_id: str) -> str:
         "Incomplete todos will trigger automatic continuation."
     )
     lines.append(
-        "Completion is verified by the Sisyphus contract — unverified claims will be rejected."
+        "Completion is verified by the completion verification contract — unverified claims will be rejected."
     )
     return "\n".join(lines)
 ```
@@ -406,7 +411,7 @@ verify gate that checks it.
 | omo's 5 layers                                      | This approach                                                           |
 | --------------------------------------------------- | ----------------------------------------------------------------------- |
 | Prune protection list                               | Not needed (todos in the per-turn reminder block)                                     |
-| Pre-compression snapshot + post-compression restore | Not needed (system prompt rebuilt from DB each time)                    |
+| Pre-compression snapshot + post-compression restore | Present in the reminder catalog (`build_reminder_snapshot` + `reset_session`), not in the system prompt |
 | 8-segment compression context injection             | Not needed (todos not in conversation history)                          |
 | 60s compression protection window                   | Not needed (no continuation injector to protect)                        |
 | Continuation enforcer                               | Needed, simplified to after_agent middleware (E3)                       |

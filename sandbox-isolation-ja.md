@@ -98,6 +98,8 @@ bwrap
 
 **連結後**の文字列をマッチすることに意味があります: 要素単位の完全一致ブラックリストでは、各要素を単独で見れば無害に見える `["echo ok", "rm -rf /"]` を見逃します。マッチすると `ToolException("Blocked: unsafe command.")` を送出し、`handle_tool_error=True` を経由してエラーのツール結果として表面化します。このゲートは `sandbox` の値にかかわらず常に動きます。`python_repl` には対応する正規表現がなく、代わりにラッパースクリプトがビルトインを制限します。
 
+**プロジェクト級 rg ゲート (terminal のみ)。** セッションがプロジェクトに明示的にバインドされている場合 (`project_dir_source(session_id) == "session"` — `current_project_dir()` は常にリポジトリルートにフォールバックするため判定に使えません)、`_inject_project_rg()` がセッション専用 shim ディレクトリ `SESSIONS_DIR/<sid>/bin` を `PATH` の先頭に追加し、解決済み ripgrep バイナリを `rg` として公開します。`_check_grep_blocked()` は `_check_hitl_danger` の後に動き、単独の `grep` / `egrep` / `fgrep`(行頭または `|`、`&&`、`||`、`;` の後)が `resolve_rg()` でバイナリが見つかった時に `rg` への案内を含む `ToolException` を送ります。`rg` と `git grep` はブロックされません。プロジェクトバインドや rg バイナリが無い場合、または検索が失敗した場合は両チェックとも fail-open し、grep がフォールバックとして残ります。
+
 **機密ファイルゲート (`_SENSITIVE_FILE_PATTERNS`)。** `_run` と `_arun` の両方で、`_check_sensitive_file_access(cmd_str)` は `_check_dangerous` の**後**、**どの生成よりも前**に実行されます: 6つのコンパイル済みパターンのいずれかが連結後のコマンド文字列にマッチすると `ToolException("Blocked: sensitive file access. …")`(`_SENSITIVE_FILE_MESSAGE`)を送出し — 子プロセスは決して生成されません — モデルを `read_file`(外部パスは人間の承認を通る)へ誘導します:
 
 | パターン | 対象 |
@@ -171,6 +173,8 @@ bwrap
 - 存在しない / 解決不能なターゲットと未知の例外クラスはツールに素通しし、エラーの表面化はツール自身に委ねます。
 
 拒否時、`PathGuard` は警告を記録し、ツールを実行せずに構造化エラー `ToolMessage`(`status="error"`、元の `tool_call_id` とツール名を保持)を返します。
+
+**コマンド文字列のスクリーニング。** `terminal(commands=…)` / `python_repl(query=…)` の文字列も、ハード拒否フロアと sherry 自身の読み書き許可リストに対して静的に検査されます。コマンドは `&&` / `||` / `;` / 改行で分割され、リテラルな `cd` ターゲットがセグメントごとに有効プロジェクトルートを更新し、相対ターゲットはそのルートに対して解決されます——未バインドのセッションは `resolve_default_project_dir()`（`SHERRY_PROJECT_DIR`）を既定にします。そのため `cd other_repo && >> app/core.py` は通りますが、`cd <ROOT_DIR> && > app/core.py` は依然として拒否されます。base64、シェル変数、実行時連結パスは静的スキャンを抜けられます。境界は引き続き OS サンドボックスです。
 
 **第二の防衛線。** 4つのファイルツールは自前の `resolve_project_path()` / `resolve_external_path()` 呼び出しを保持しており、コード上で `# redundant: path_guard middleware handles this — kept as the second line of defense` と注記されています(`read_file`、`write_file`、`patch_file`、`search_files`)。ミドルウェアは自前のチェックを忘れたツールを拾う外側のスクリーンであり、ツールごとのゲートが引き続き権威で、外部パスは従来どおり人間の承認フローを通ります。ミドルウェア側の詳細: [Middlewares README §PathGuard](https://github.com/lasertsole/sherry_agent/blob/dev/agent/middlewares/README.ja.md#pathguard)。
 

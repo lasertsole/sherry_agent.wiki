@@ -6,13 +6,13 @@
 
 > 評価ハーネスの観測（external-bench / DeepSWE）とプロダクトで実測された失敗モードから昇格した、4 つの fail-open 強化策です。A クラスと異なり、これらは可観測性／ガードレールです。いずれも既存ゲートの決定パスを変更せず、失敗時は no-op に低下します。信頼できる情報源：各節に記載したファイル。
 
-## 1. PathGuard 拒否カウント（`agent/middlewares/path_guard/core.py`、`server/service/turn_runner.py`）
+## 1. PathGuard 拒否カウント（`agent/middlewares/path_guard/core.py`、`server/service/stream/turn_runner.py`）
 
 ブロックされたツール呼び出しは通常のエラー `ToolMessage` を返すため、エージェントが PathGuard の拒否でループすると、理由が見えないまま何百回もの呼び出しを生んでいました。PathGuard は同期・非同期の拒否分岐の両方で**セッションごとの拒否カウント**（`record_denial` → `_PATH_DENIALS`）を記録するようになりました。回数と重複排除した拒否パスです。ターン終了時に `on_turn_finished` がカウントを（一度だけ）ドレインし、タイトル `PathGuard 拒绝了写/读操作` の一時的な `system.notice` カードを、回数と最大 5 件のパスとともにプッシュします。この通知は既存のインライン通知ストリップを再利用するため、新しいソケットフレームやトーストハンドラは追加していません。セッション破棄時は `clear_denials` を呼び、残骸を残しません。決定パスは不変です。カウントは可観測性のためだけに使われ、空の session id は数えず、報告するものがなければドレインは `None` を返します。
 
 ## 2. ステップが進行中の待機のみ指令（`agent/middlewares/todo_continuation/core.py`）
 
-プラン継続 enforcing は、TaskFlow のステップ子エージェントがまだ実行中でも「次の未完了タスクに取り組め」と言っていました。そのため、4 つの子が実行中のまま完了を宣言できました。`_has_in_flight_steps(flows)` が真（いずれかの step が `dispatched` または `ready`）の場合、ゲートは代わりに `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]` を選択します。`taskflow_step(action='wait_all')` を呼び、settle した step を `resume` し、`taskflow_flow(action='finish')` でフローを閉じます。すべての子が settle するまで**完了を宣言したり新しい作業を始めたりしてはいけません**。進行中のステップがなければ通常の継続指令を使います。全ブロック状態には blocked-only が引き続き適用されます（進行中とブロックは排他的です）。ステータスブロックと board footer は保持されます。指令は決定を狭めるだけで、プランの他の部分を隠しません。
+プラン継続 enforcing は、TaskFlow のステップ子エージェントがまだ実行中でも「次の未完了タスクに取り組め」と言っていました。そのため、4 つの子が実行中のまま完了を宣言できました。`_has_in_flight_steps(flows)` が真（いずれかの step が `dispatched` または `ready`）の場合、ゲートは代わりに `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]` を選択します。`taskflow(action='wait_all')` を呼び、settle した step を `resume` し、`taskflow(action='finish')` でフローを閉じます。すべての子が settle するまで**完了を宣言したり新しい作業を始めたりしてはいけません**。進行中のステップがなければ通常の継続指令を使います。全ブロック状態には blocked-only が引き続き適用されます（進行中とブロックは排他的です）。ステータスブロックと board footer は保持されます。指令は決定を狭めるだけで、プランの他の部分を隠しません。
 
 ## 3. 圧縮時のリマインダスナップショット保持（`agent/middlewares/reminder_catalog/dynamic.py`、`agent/middlewares/summarization/compression.py`）
 

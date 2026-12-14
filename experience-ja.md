@@ -17,7 +17,7 @@
 1. **すべての抽出は既存ストアを拡張する。** 産出は MEMORY.md / USER.md / FACTS.md、`skills/auto/`、`registry.db` のいずれかへ入る。生 handoff tree は監査用で、モデル向け知識ストアではない。並列ストアを作る抽出経路はない。
 2. **全面 fail-open。** どのトリガも自身の失敗をログに記録して握り潰す。todo ストアの破損、plan ファイルの読み取り不能、LLM 呼び出しの失敗が、メインの対話ターンを阻塞したり中断したりしない。
 3. **ターン経路はゼロ阻塞。** 圧縮後 todo fork と圧縮時バックグラウンドレビュー はどちらも fire-and-forget のバックグラウンドタスク。memory review と スキルレビュー は BACKGROUND_REVIEW レーン上で独立した子 Agent として走り、モデル呼び出しを決してブロックしない。
-4. **すべての抽出経路がツールを必要とする。** memory review、スキルレビュー、todo fork はいずれも `create_agent` fork で、それぞれ `memory`、`skill_manage`、`todowrite` を通じて書き込む。独立した純粋抽出呼び出しは残っていない。
+4. **すべての抽出経路がツールを必要とする。** memory review、スキルレビュー、todo fork はいずれも `create_agent` fork で、それぞれ `memory`、`skill_manage`、`todo` を通じて書き込む。独立した純粋抽出呼び出しは残っていない。
 5. **プラン完了はスキルだけを保守する。** 完了パスは knowledge も FACTS も書かない。永続産出はクラスレベル skill の変更、または judge 承認済み no-op だけ。
 
 ## トリガ × 機構 × 書込先
@@ -26,7 +26,7 @@
 |---|---|---|
 | 圧縮のたび | memory review（`_execute_memory_review`）：**破棄される**スライスだけを**原文のまま**、そのターンが使ったモデル構成（`_build_session_model`）で送り、セッションのシステムプロンプトとツール面も再現してプレフィックスキャッシュに命中させる；`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` なら折り畳む（直近 24 件は原文、それ以前は 1 行に切詰め） | `memory` ツール経由で MEMORY.md / USER.md / FACTS.md |
 | プラン完了——ターン境界で全 todo が `completed` / `cancelled`（**圧縮時ではない**） | スキルレビュー（`_run_skill_review`）：完了フック（`PlanContinuationEnforcer` → `maybe_trigger_skill_review`）が**補助モデル**で専用 agent を fork し、`_SKILL_REVIEW_PROMPT` を使い、**会話履歴を一切渡さない** | `skills/auto/`（クラスレベルスキル + `<module>-notes`）。judge 承認済み no-op も可。生 `handoff-tree.json` は先に監査用として書込 |
-| 圧縮後（cut が実際にメッセージを破棄） | todo fork（`update_todos_from_compaction`）：fire-and-forget の バックグラウンドレビュー agent、`_COMPRESSION_TODO_PROMPT` | メインセッション束縛の `todowrite` シム経由で `registry.db` |
+| 圧縮後（cut が実際にメッセージを破棄） | todo fork（`update_todos_from_compaction`）：fire-and-forget の バックグラウンドレビュー agent、`_COMPRESSION_TODO_PROMPT` | メインセッション束縛の `todo` シム経由で `registry.db` |
 | メインセッション削除時（purge 前） | session-end salvage（`salvage_session_memory`）：checkpoint transcript をスナップショットし、モデル/システムプロンプト/ツール面を捕捉し、通常の圧縮カットを読み取り専用で計算して、独立した 2 波の memory review をスケジュールする——第 1 波は破棄されるはずのプレフィックス、第 2 波は memory 再読込とプロンプト再構築後の保持尾部 | `memory` ツール経由で MEMORY.md / USER.md / FACTS.md |
 
 ## トリガ詳細
@@ -52,7 +52,7 @@
 1. `_build_plan_context` は plan ファイル、todos、子 Agent runs（result_text 24 KB 上限）、および有界 `feedback`（最近の `skill_view` 呼び出し + `.usage.json` の最近項目 = `loaded_skills`、最近ターンのユーザー修正 = `user_corrections`）を集める。internal carrier、system reminder、workspace notice は除外。todo がなければ `{}` を返し pass をスキップ。
 2. LLM の前に生の merged handoff tree を `handoff-tree.json` に原子的に書き、監査用に残す。モデル向け知識の読み取り口ではない。
 3. `_SKILL_REVIEW_PROMPT` を圧縮コンテキストでレンダリングし、専用 agent（補助モデル、temperature=0、**会話なし**）に渡す。ツール面は `skill_list` / `skill_view` / `skill_manage` のみ。`knowledge` と `memory` はなく、知識や FACTS は書けない。
-4. Prompt は証拠を明示的にマッピングする：`success_steps` → 手順/検証、`failed_branches` → pitfalls / `when_not_to_use`、`hard_constraints` → guardrails、`locked_decisions` → rationale、`user_corrections` → body / `when_to_use`。今回ロードした skill、既存 class-level umbrella、support file、最後に新規 class-level skill の順。具体的理由がある no-op だけ許可。可視性については既定で `scope` を**省略**し（メインエージェントとサブエージェントの両方に可視）、手順がメイン専用能力（`sessions_spawn` / `taskflow_*` / `todowrite` などの委譲オーケストレーション、`skill_manage`）に依存する場合だけ `main_only`、純粋なワーカー実行プレイブックのときだけ `subagent_only` を書きます。品質 judge は `scope_valid` を返し、宣言が本文と矛盾すれば失敗としてフィードバック付きで再試行します。
+4. Prompt は証拠を明示的にマッピングする：`success_steps` → 手順/検証、`failed_branches` → pitfalls / `when_not_to_use`、`hard_constraints` → guardrails、`locked_decisions` → rationale、`user_corrections` → body / `when_to_use`。今回ロードした skill、既存 class-level umbrella、support file、最後に新規 class-level skill の順。具体的理由がある no-op だけ許可。可視性については既定で `scope` を**省略**し（メインエージェントとサブエージェントの両方に可視）、手順がメイン専用能力（`sessions_spawn` / `taskflow_*` などの委譲オーケストレーション、`skill_manage`；`todo` は `scope=both`）に依存する場合だけ `main_only`、純粋なワーカー実行プレイブックのときだけ `subagent_only` を書きます。品質 judge は `scope_valid` を返し、宣言が本文と矛盾すれば失敗としてフィードバック付きで再試行します。
 
 実装: `summarization/background_reviews.py` の `_run_skill_review` は `_create_skill_review_agent` を `skill_review_lock` 下で使います。`state_register_db` が指紋を保存し、`outcome` は subagent runs から来て、失敗フラグは `False` です。
 
@@ -80,7 +80,7 @@ LLM の処理の前に、**タスクレベルの事前判定**（`_judge_task_ge
 - セッションに空でない todo リストがある；
 - 実行中のイベントループが存在する（同期圧縮経路はスキップし、debug ログを出す）。
 
-`update_todos_from_compaction` は バックグラウンドレビュー agent を走らせ、システムプロンプトは `_COMPRESSION_TODO_PROMPT`、ツールはちょうど 1 つ：`_build_main_session_todowrite(session_id)`。fork は現在の todo リストを破棄スライスと突き合わせ、実際に完了した項目を `completed`、放棄または置換された項目を `cancelled`、証拠のある新規作業を `pending` として追加し、**完全な**リストを 1 回の `todowrite` 呼び出しで書き戻す（デルタではなく全置換）。変化がなければそのまま書き戻す。
+`update_todos_from_compaction` は バックグラウンドレビュー agent を走らせ、システムプロンプトは `_COMPRESSION_TODO_PROMPT`、ツールはちょうど 1 つ：`_build_main_session_todo(session_id)`。fork は現在の todo リストを破棄スライスと突き合わせ、実際に完了した項目を `completed`、放棄または置換された項目を `cancelled`、証拠のある新規作業を `pending` として追加し、**完全な**リストを 1 回の `todo` 呼び出しで書き戻す（デルタではなく全置換）。変化がなければそのまま書き戻す。
 
 fork の結果メッセージはログのみ。メイングラフやその checkpointer には何も届かず、派生セッションのミドルウェア状態は `finally` でクリアされる。
 
@@ -93,6 +93,10 @@ fork の結果メッセージはログのみ。メイングラフやその check
 - 両波は BACKGROUND_REVIEW レーンで、波ごとの派生セッションキー（`<session_id>::session-end-salvage:1|2`）と checkpointer なしで走る。キーは `finally` でクリアする。`memory` ツールの `background_review_memory` metadata が実行ゲートなので、第 1 波は cache-warm のためにセッションツール面を再現できても、削除後に `knowledge` や plan ツールを呼ぶことはできない。
 - スナップショット、プロンプト再構築、タイムアウト、モデル例外などの失敗はすべて記録して握り潰す。プロセス終了は未完了のバックグラウンド review を放棄しうる——即時削除のための受け入れたトレードオフである。設定：`BACKGROUND_REVIEW_CONFIG["session_end_review_enabled"]` と `BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]`（波ごと、既定 120 秒）。
 
+## 読み取り専用の pip スキル
+
+`scan_skills()` はインストール済み Python パッケージに同梱されたスキルも発見します：`pip_skill_dirs()` が `site.getsitepackages()` と `getusersitepackages()` 配下の `cli_anything/*/skills/SKILL.md` を走査します。それらは `skills/` にコピーされず、エントリは `source: "pip"` と仮想ロケーション `./skills/pip/<app>/SKILL.md`（カテゴリ `third_party`）を持ち、既定で有効、同名のリポジトリ内スキルが優先されます。`skill_view` はパッケージ内のパスを直接読み、仮想 `path` を返します；`GET /skills/skills/pip/<app>/SKILL.md` は同じ仮想ロケーションを app/rest のパストラバーサル検査付きで解決します。`SHERRY_PIP_SKILLS=0` で走査を無効化できます。新しくインストールしたパッケージは次のスナップショット再構築（起動または任意のスキル書き込み）後にインデックスへ入ります。テスト：`tests/skills/test_pip_skills.py`。
+
 ## Curator（スキルキュレーション）
 
 **frontmatter 契約（インデックスそのものがトリガー）。** `<available_skills>` が描画するのはスキルの frontmatter だけ——本文はロード後に読まれます——なので、これらのフィールドがルーティング信号です: `description`（能力の要約）、`when_to_use`（**必須**：これらの経路が作成・修正するすべてのスキルに、それを読み込むべき具体的なシナリオ／ユーザー意図を記載）、`when_not_to_use`（任意：除外条件と代替手段）。任意の `roles: [...]` はスキルを特定のサブエージェント機能ロールに限定します（省略時は全ロールに可視。メインエージェントと識別ロール GENERAL はチェックを省略）。ローダーはこの 2 つのタグを CJK 対応のトークン予算（60 / 50 / 50 トークン）で描画し XML エスケープします。クライアントのスキルツールチップも同じ 3 フィールドを表示します。キュレーターはさらに狭い第 2 層を加えます: アンブレラの frontmatter がスキル全体を覆い、各 `##` サブ能力セクションは自身の `**When to use:**` 行で始まります（実際の除外がある場合のみ `**When NOT to use:**` も）。これによりモデルは `skill_view` 後に正しいセクションを選べます。決定的フォールバックも同じ形を書き、条件はマージ理由から抽出します。
@@ -104,7 +108,7 @@ Curator（`context_engine/curator/`）は `skills/auto/` スキルライブラ�
 **いつ実行されるか。** 2 つのゲートを両方通過したときだけレビューが実行される：
 
 - `should_run_now()`——有効、一時停止でない、`last_run_at` が有効間隔を超過（`context_engine/curator/transitions.py:21-39`）。有効間隔は `curator.interval_hours`（既定 168 時間 / 7 日、`config/sherry_settings.py:43`）で、クライアントから `.curator_state` の `auto_interval_days` により 1〜5 日に上書きできる（`context_engine/curator/config.py:97-107`）；
-- Agent のアイドル時間が `curator.min_idle_hours`（既定 2）以上（`context_engine/curator/orchestrator.py:108-115`）。ユーザーターンごとにこのアイドルタイマーはリセットされる（`server/service/messages.py:190`）。
+- Agent のアイドル時間が `curator.min_idle_hours`（既定 2）以上（`context_engine/curator/orchestrator.py:108-115`）。ユーザーターンごとにこのアイドルタイマーはリセットされる（`server/service/stream/messages.py:190`）。
 
 UI からは `POST /curator/run` で強制実行でき、ワーカースレッドで `run_curator_review()` を呼ぶ（`server/trigger/http/curator.py:129-160`）。アーカイブはその隣に公開されています：`POST /curator/restore`（body `{"name": "<skill>"}` → `{success, message}`；未知・bundled/hub 遮蔽・移動先既存は HTTP 400）と `GET /curator/archived`（`{success, archived, count}`）で、どちらも curator 層の `restore_skill()` / `list_archived()` に支えられています（`server/trigger/http/curator.py:163-204`）。
 
@@ -121,12 +125,13 @@ UI からは `POST /curator/run` で強制実行でき、ワーカースレッ�
 | ガード | 保護対象 |
 |---|---|
 | skill-review ツール面 | `skill_list` / `skill_view` / `skill_manage` のみ。knowledge/memory はありません。 |
+| skill-review ロールバック | 各試行は `skills/auto` をスナップショットし、judge が拒否した場合はリトライ前にそのスナップショットを復元します。 |
 | バックグラウンドレビュー metadata 許可リスト（`metadata["background_review"]`、`_BackgroundReviewLimitTool` 既定規則） | memory review と skill review は background_review 用にタグ付けされたツールしか呼べない。それ以外のメインツールはエラー `ToolMessage` を返し、実行されない。 |
-| 圧縮 metadata 許可リスト（`metadata["todo_update"] is True`、`_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`） | 圧縮 fork は該当 metadata マーク付き `todowrite` シムだけを許可する。 |
+| 圧縮 metadata 許可リスト（`metadata["todo_update"] is True`、`_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`） | 圧縮 fork は該当 metadata マーク付き `todo` シムだけを許可する。 |
 | 派生セッションキー `<id>::compression-todo` | 圧縮 fork の `IterationBudget` / `ToolGuardrails` / `ToolCallNormalize` 状態キーがメインセッションと衝突しない。fork 実行中、メインセッションは `awrap_model_call` の最中だからである。`compression_todo_update_lock` だけが意図的にメインセッションへ書かれ、クロスパス再入コーディネータとして働く。 |
 | 派生セッションキー `<id>::session-end-salvage:1|2` | 削除後の 2 波 review は波ごとの派生キーで走り、エンジン状態は `finally` でクリアされる。削除済みセッションの state を復活させない。タスク集合 `_SESSION_END_REVIEW_TASKS` が強参照を保持する。 |
 | `background_review_memory` 実行ゲート（`metadata["background_review_memory"] is True`、`_BackgroundReviewLimitTool(allowed_metadata_key="background_review_memory")`） | 第 1 波は cache-warm のためにセッションツール面を再現できるが、実行できるのは `memory` だけ。削除後は `knowledge` と plan ツールが拒否される。 |
-| メインセッション束縛の `todowrite` シム | fork グラフは派生キーで走るため、状態注入された実 `todowrite` は誤ったセッションを解決してしまう。シムは実ツールの `args_schema` と `description` を逐語的に再利用し（スキーマドリフトゼロ）、注入 `session_id` を捨て、構築時に捕捉したメインセッション id を束縛する。 |
+| メインセッション束縛の `todo` シム | fork グラフは派生キーで走るため、状態注入された実 `todo` は誤ったセッションを解決してしまう。シムは実ツールの `args_schema` と `description` を逐語的に再利用し（スキーマドリフトゼロ）、注入 `session_id` を捨て、構築時に捕捉したメインセッション id を束縛する。 |
 | 読み取り専用 fork、checkpointer なし | 各バックグラウンドレビュー / スキルレビュー fork の結果メッセージはログのみで破棄される。fork に checkpointer はなく、メイングラフ状態を書けない。 |
 | セッション単位の再入ロック | `background_review_memory_lock`、`skill_review_lock`、`compression_todo_update_lock` が同一抽出経路の重複実行を防ぐ。レビューロック保持中、圧縮スケジューラは派遣を完全にスキップする（キューイングなし）。 |
 | fail-open 境界 | 各経路は `try/except` で作業を包み、ログして返す。抽出失敗がターン、圧縮、他の抽出へ伝播しない。 |
@@ -142,7 +147,6 @@ UI からは `POST /curator/run` で強制実行でき、ワーカースレッ�
 | legacy plan knowledge | `workspace/knowledge/plans/<plan_key>/` | 廃止：旧 `task-<n>.json` / `wave-<n>.json` / `plan-summary.json` はディスクに残るが、モデル向け経路は読み書きしない |
 | handoff audit | `workspace/knowledge/plans/<plan_key>/handoff-tree.json` | レビュー前に書く生 handoff tree。prompt block ではない |
 | スキル | `config.path.AUTO_SKILLS_DIR`（`skills/auto/`） | `SKILL.md` と `references/` / `templates/` / `scripts/` のサポートファイル。PTC は `ptc__<plan_key>__<step_id>.py`、LDW は `ldw__<plan_key>.py` |
-| スキル | `config.path.AUTO_SKILLS_DIR`（`skills/auto/`） | `SKILL.md` と `references/`、`templates/`、`scripts/` サポートファイル |
 | todos | `src/data/registry.db` (`todos` table)（`store_sqlite._DB_PATH`） | セッションスコープのリスト、全置換書込 |
 
 ## 設定スイッチ
@@ -185,7 +189,7 @@ uv run pytest \
 ```
 
 - `test_session_end_review.py`：削除スナップショット、読み取り専用の圧縮カット、第 1 波 → プロンプト再構築 → 第 2 波の順序、cutoff/空/スイッチ/重複/失敗の各分岐、派生状態のクリア、両波が MEMORY.md/USER.md に届くことを検証する。
-- `test_compression_todo_update.py`：トリガゲート、fire-and-forget スケジュール、再入ロック、fail-open 解放、プロンプト内容、`todo_update` metadata ゲート、および完全 fork 隔離（派生キー、メインセッション `todowrite` シム、checkpointer / メッセージ漏洩なし）。
+- `test_compression_todo_update.py`：トリガゲート、fire-and-forget スケジュール、再入ロック、fail-open 解放、プロンプト内容、`todo_update` metadata ゲート、および完全 fork 隔離（派生キー、メインセッション `todo` シム、checkpointer / メッセージ漏洩なし）。
 - `test_compression_background_reviews.py`：圧縮時ディスパッチ（memory review が compact 接縫から発火；カットなし圧縮は何もディスパッチしない）。`test_memory_review_digest.py` が破棄スライスの配線、cache_warm のモデル再構築（descriptor のフィールド、環境既定へのフォールバック、セッションのツール面）、`memory_review_mode="digest"` での折り畳みを固定します。永続化アサーションは `tests/agent/middlewares/message_persistence/` にあります。
 - `test_compression_cooldown_persist.py`：クールダウンの再起動間生存。
 - `test_skill_review_trigger.py`：`_detect_todo_all_complete` の 4 分岐、`schedule_memory_review` の圧縮ごとの memory review 派遣とロック意味論、`_build_plan_context`。
@@ -207,7 +211,7 @@ uv run python evals/evals.py skill_review
 
 ## 既知の境界
 
-- **圧縮 fork には `todoread` を与えない。** `todo_update` マーク付き `todowrite` シムだけを許可する。fork は現在のリストをプロンプトで受け取るため、`todoread` は意図的に未タグのままにする（`agent/tools/todolist/tools/__init__.py`）。
+- **圧縮 fork には `todo` を与えない。** `todo_update` マーク付き `todo` シムだけを許可する。fork は現在のリストをプロンプトで受け取るため、`todo` は意図的に未タグのままにする（`agent/tools/todolist/tools/__init__.py`）。
 - **FACTS.md は単一ファイルのメモリである。** MEMORY.md / USER.md と同じ機構（単一ファイル、`§` 区切り項目、原子的リネーム書込、ファイルごとの文字上限）を共有し、毎回のシステムプロンプトへ注入される。階層型 / 分類型ストアではなく、上限超過時は最古の項目からロールオフする。
 - **クールダウンは能動的圧縮だけを抑制する。** `compaction_cooldown_rounds`（3）は実際の圧縮後に T1 / T2 / T3 圧縮を止める。T4 / T5 のプロバイダエラー回復は、クールダウン、ターンごとの試行上限、その他の反スラッシュゲートを構造上バイパスする。
 

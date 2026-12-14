@@ -12,6 +12,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🧱 Stable System Prompt & the Reminder Layer](context-governance-system-reminder) | `wiki/context-governance/system-reminder` |
 | [🔧 Tool-Result Enrichment Queue](context-governance-tool-result-enrichment) | `wiki/context-governance/tool-result-enrichment` |
 | [🐞 Debug Loop: Browser Capture & LSP Edit-Time Diagnostics](debug-loop) | `wiki/debug-loop` |
+| [Desktop Automation (CUA)](desktop) | `wiki/desktop` |
 | [Evaluations](evals) | `wiki/evals` |
 | [🧪 Eval-Proven Practices in the Product](evals-product-practices) | `wiki/evals/product-practices` |
 | [🛡️ B-Class Eval Practices in the Product](evals-product-practices-b) | `wiki/evals/product-practices-b` |
@@ -19,6 +20,7 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [Expert Team Mode](expert-team) | `wiki/expert-team` |
 | [🛡️ File Write Safety](file-safety) | `wiki/file-safety` |
 | [🏢 Fleet Deployment: One Sherry Cell per Tenant](fleet) | `wiki/fleet` |
+| [FSM matrix coverage](fsm-coverage) | `wiki/fsm-coverage` |
 | [GraphRAG Path Query](graph-rag) | `wiki/graph-rag` |
 | [🛡️ High-Risk Operation Guard](high-risk-guard) | `wiki/high-risk-guard` |
 | [🔁 LDW Replay](ldw) | `wiki/ldw` |
@@ -57,5 +59,6 @@ Mechanism-level documentation for the Sherry agent: context governance, tools an
 | [🛡️ 200K MAX_TOKEN Guard](token-guard) | `wiki/token-guard` |
 | [🛡️ Enforcement, API & Frontend](token-guard-enforcement) | `wiki/token-guard/enforcement` |
 | [🧵 Tool Parallel Safety](tool-parallel-safety) | `wiki/tool-parallel-safety` |
+| [🧩 WASM Plugin Host](wasm-plugins) | `wiki/wasm-plugins` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)

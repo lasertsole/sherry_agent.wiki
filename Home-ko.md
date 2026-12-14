@@ -12,6 +12,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🧱 안정적인 시스템 프롬프트와 리마인더 층](context-governance-system-reminder-ko) | `wiki/context-governance/system-reminder` |
 | [🔧 도구 결과 보강 큐](context-governance-tool-result-enrichment-ko) | `wiki/context-governance/tool-result-enrichment` |
 | [🐞 디버그 루프: 브라우저 캡처와 LSP 편집 시점 진단](debug-loop-ko) | `wiki/debug-loop` |
+| [데스크톱 자동화 (CUA)](desktop-ko) | `wiki/desktop` |
 | [평가](evals-ko) | `wiki/evals` |
 | [🧪 프로덕트 측 평가 실전 지식](evals-product-practices-ko) | `wiki/evals/product-practices` |
 | [🛡️ 프로덕트 측 B클래스 평가 실전 경험](evals-product-practices-b-ko) | `wiki/evals/product-practices-b` |
@@ -19,6 +20,7 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [전문가 팀 모드](expert-team-ko) | `wiki/expert-team` |
 | [🛡️ 파일 쓰기 안전성](file-safety-ko) | `wiki/file-safety` |
 | [🏢 Fleet 배포: 테넌트당 Sherry cell 1개](fleet-ko) | `wiki/fleet` |
+| [유한 상태 기계 매트릭스 커버리지](fsm-coverage-ko) | `wiki/fsm-coverage` |
 | [GraphRAG 경로 쿼리](graph-rag-ko) | `wiki/graph-rag` |
 | [🛡️ 고위험 작업 보호](high-risk-guard-ko) | `wiki/high-risk-guard` |
 | [🔁 LDW 리플레이](ldw-ko) | `wiki/ldw` |
@@ -57,5 +59,6 @@ Sherry Agent의 메커니즘 문서: 컨텍스트 거버넌스, 도구와 안전
 | [🛡️ 200K MAX_TOKEN 가드](token-guard-ko) | `wiki/token-guard` |
 | [🛡️ 적용, 엔드포인트, 프런트엔드](token-guard-enforcement-ko) | `wiki/token-guard/enforcement` |
 | [🧵 도구 병렬 안전](tool-parallel-safety-ko) | `wiki/tool-parallel-safety` |
+| [🧩 WASM 플러그인 호스트](wasm-plugins-ko) | `wiki/wasm-plugins` |
 
 [Repository](https://github.com/lasertsole/sherry_agent) · [Docs source](https://github.com/lasertsole/sherry_agent/tree/dev/wiki)

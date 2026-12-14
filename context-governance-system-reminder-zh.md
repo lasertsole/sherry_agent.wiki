@@ -23,25 +23,30 @@ facts 记忆目标是全局的，目录切换不再使缓存提示词失效。�
 | 转义 | 载荷内嵌套的 `<system-reminder>` 标签（todo 文本可被用户影响）会被转义，否则载荷可提前闭合标签、冒充这一层 |
 | 轮内定位 | 只在每轮首个模型调用注入——与 TaskIntent 相同的「最后一条消息是真实用户消息」判定；遍历人类消息的扫描器（`split_into_turns`、HITL 无操作者判定、摘要标签）通过 `pub.func.message.system_reminder` 跳过提醒 |
 
-todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuationEnforcer` 更名；它监督的"计划"= todos + TaskFlow flows）统计未调用 `todowrite` 的轮数，超过 `TODOLIST_INFRA["todo_write_nudge_turns"]`（10）就在续跑指令后追加 `[REMINDER: TODO TRACKING]` 提醒——这是基于快照的停滞检测唯一看不见的形态（模型推进 TaskFlow 会让 streak 清零，而 todo 列表在腐烂）。
+todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuationEnforcer` 更名；它监督的"计划"= todos + TaskFlow flows）统计未调用 `todo` 的轮数，超过 `TODOLIST_INFRA["todo_write_nudge_turns"]`（10）就在续跑指令后追加 `[REMINDER: TODO TRACKING]` 提醒——这是基于快照的停滞检测唯一看不见的形态（模型推进 TaskFlow 会让 streak 清零，而 todo 列表在腐烂）。
 
 ## 📋 已注册来源
 
-目录注册了九个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。它们都走同一通道（`CURRENT_TURN`），除 `current_time` 与 `memory_recall` 外都带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
+目录注册了十二个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。它们都走同一通道（`CURRENT_TURN`），大部分带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。`current_time` 刻意关闭该开关（时钟必须前进），`memory_recall` 每次从当前请求重新推导命中。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
 
 | 来源（`source_id`） | 优先级 | 预算（字符） | 冷却 | Transient | 注入内容 |
 |---|---|---|---|---|
+| `skill_review_notice` | 95 | 800 | 0 —— 一次性 | Yes | 计划完成审查刚刚产出/更新的技能（仅下个用户轮次；提示 `skill_view` / `skill_manage`） |
 | `memory_recall` | 88 | 4 000 | 3 轮 | No | 与当前请求相关的语义记忆命中（仅开关开启时） |
 | `plan_mode_block` | 85 | 2 000 | 0 —— 每轮 | No | 计划模式状态/指令（agent 是否处于计划模式） |
-| `todo_block` | 80 | 1 500 | 0 —— 每轮 | No | agent 当前的 todo / 工作计划列表 |
+| `todo_block` | 80 | 1 500 | 0 —— 每轮 | No | agent 当前的 todo / 工作计划列表（仅在存在未完成 todo 时渲染） |
 | `taskflow_status` | 75 | 2 000 | 5 轮 | No | TaskFlow 看板状态（被引导的看板） |
+| `worktree_drift` | 78 | 1 500 | 5 轮 | No | 当 worktree 支撑的 agent 基线落后于最新快照时给出警告（异步 builder） |
 | `boulder_status` | 70 | 1 000 | 5 轮 | No | Boulder / 活动工作指针 |
 | `continuity_context` | 65 | 1 000 | 0 —— 每轮 | No | 跨轮次的连续性上下文 |
 | `project_instructions` | 62 | 8 000 | 0 —— 每轮 | Yes | 项目的 `AGENTS.md`（回退 `CLAUDE.md`） |
 | `project_dir_notice` | 60 | 500 | 0 —— 每轮 | No | 工作目录通知 |
+| `lsp_diagnostics` | 84 | 3 000 | 0 —— 每轮 | Yes | 本轮编辑文件的语言服务诊断错误（每次生成只注入一次） |
 | `current_time` | 10 | 120 | 0 —— 每轮 | Yes | 本地时钟，英文格式：日期、星期、秒、UTC 偏移 |
 
 **如何理解频率。** `cooldown_turns = 0` 表示*每轮都符合条件*——只要内容自上次注入后发生了变化就重新注入；内容很少变化的来源（如 `project_instructions`）尽管每轮都符合条件，实际注入很少；而内容经常变化的来源（如 `todo_block`）多数轮次都会注入。`cooldown_turns = 5`（TaskFlow 看板、boulder）表示*至多每 5 轮一次*，且仅在内容也确有变化时；未变化的看板即便本可注入，也会静默 5 轮。节流状态只为**真正注入过**的来源推进，被抑制的来源不会"白白消耗"冷却。`current_time` 是例外：内容带秒且关闭 `only_if_changed`，所以每轮都会出现。
+
+**压缩快照：重建而非复制。** 旧做法会从被压缩的窗口里复制压缩前最后一条提醒，于是压缩期间被标记完成的 todo 会重新以「待办」身份回来。现在 `build_reminder_snapshot()` 在压缩时针对 **live state** 重新运行每个处于活动状态的来源（绕过冷却与变化门槛，跳过 transient/异步来源），把重建后的提醒插在摘要对和保留尾部之间。在 `_persist_system_prompt` 重置节流之后，`commit_reminder_snapshot()` 将每个来源记为 `turn=0` 加其内容 hash，使下一轮用户不再重复注入相同内容，并从压缩边界重新计算冷却。两个辅助函数都是 fail-open。
 
 **压缩过滤。** 每个 source 声明 `compress_exclude`（默认 `True`）；`DynamicReminderMiddleware` 把它写入消息 metadata，`_filter_summary_messages` 在构建摘要 prompt 前丢弃这些 reminder。live view 每轮都会重新派生，压缩前的快照就是噪音；`continuity_context` 是唯一设置 `compress_exclude=False` 的 source，序列化为 `[Continuity]`。标签出现前注入的旧 reminder 没有该键，继续走旧行为。真实用户轮次由 `pub.func.message.classify.is_user_message`（`metadata.origin == "user"`，fail-closed）识别，因此注入的 HumanMessage 在摘要里永远不会被标成 `[User]`。
 
@@ -50,15 +55,16 @@ todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuati
 **注入触发链。** 一个来源要在某一轮被注入，必须按顺序通过以下每一道关卡（`core.py` 的 `resolve_injections` + `dynamic.py` 的中间件门）：
 
 1. **目录已启用** —— `REMINDER_CATALOG["enabled"]` 为 `True`；关闭则什么都不注入。
-2. **本轮首个模型调用** —— 中间件仅在最后一条消息是真实（非注入）`HumanMessage` 时触发；turn 内的工具循环调用和已带提醒块的 resumed turn 被跳过（`_already_injected_this_turn`）。
-3. **冷却已过** —— 若 `cooldown_turns > 0` 且来源曾被注入过，距上次注入须至少经过 N 轮；从未注入过的来源直接通过（不从 turn 0 开始冷却）。
-4. **builder 返回内容** —— builder 执行；返回 `None`、空白或抛异常则跳过该来源（fail-open——一个坏来源不会拖垮整层）。
-5. **内容已变化** —— 若 `only_if_changed=True`，计算内容的 SHA-256 hash 与上次注入的 hash 比对；内容相同则跳过。
-6. **总预算** —— 存活候选按优先级降序排列；优先级最低者整条丢弃，直到剩余集合放得下 `REMINDER_CATALOG["total_budget_chars"]`（30 000）。被丢弃的来源**不算已展示**，下一轮仍符合条件。
+2. **`is_active` 谓词** —— 每个来源都必须提供 `(session_id, state) -> bool`；返回 `False` 时根本不运行 builder（例如所有 todo 均为 `completed`/`cancelled` 后 `todo_block` 不再活动，`worktree_drift` 仅在该会话确实运行于落后的 worktree 时活动）。
+3. **本轮首个模型调用** —— 中间件仅在最后一条消息是真实（非注入）`HumanMessage` 时触发；turn 内的工具循环调用和已带提醒块的 resumed turn 被跳过（`_already_injected_this_turn`）。
+4. **冷却已过** —— 若 `cooldown_turns > 0` 且来源曾被注入过，距上次注入须至少经过 N 轮；从未注入过的来源直接通过（不从 turn 0 开始冷却）。
+5. **builder 返回内容** —— builder 执行；返回 `None`、空白或抛异常则跳过该来源（fail-open——一个坏来源不会拖垮整层）。
+6. **内容已变化** —— 若 `only_if_changed=True`，计算内容的 SHA-256 hash 与上次注入的 hash 比对；内容相同则跳过。
+7. **总预算** —— 存活候选按优先级降序排列；优先级最低者整条丢弃，直到剩余集合放得下 `REMINDER_CATALOG["total_budget_chars"]`（30 000）。被丢弃的来源**不算已展示**，下一轮仍符合条件。
 
 **优先级即预算顺序。** `resolve_injections` 按优先级降序排列；在 `REMINDER_CATALOG["total_budget_chars"]`（30 000）上限下，优先级最低的来源会被整条丢弃（绝不截断半句），直到剩余集合放得下。投递时反转保留集合，使最高优先级的视图（计划模式，然后 todo 列表）落在块尾部、紧贴本轮用户消息——先实时状态，后请求。
 
 **工具结果增强**是独立的逐调用队列：工具返回后把提示追加到 `ToolMessage`（JSON 工具写入 `advisory` 字段，纯文本追加后缀）。它与本回合级提醒层正交；见 [工具结果增强](context-governance-tool-result-enrichment-zh)。
 
 **不属于本目录。** `TaskIntent` 转向、todo 续跑指令、workspace 通知各自保留独立注入路径，未在此注册；目录是叠加层，迁移分批进行。
-**DelegationPressureGate**（`agent/middlewares/delegation_pressure/core.py`）把自己的 warn / escalated 指令以 `<system-reminder source="delegation_pressure">` 形式注入，并使用标准提醒 metadata（`provenance="reminder_catalog"`），但走它自己的 `abefore_model` 路径，而不是目录的 `resolve_injections`。目录只在每轮首个模型调用（最后一条是真实用户消息时）解析；delegation pressure 在回合中段（7 / 14 次工具调用后、后续模型调用）触发，目录的 first-call-only 门会挡住它。它概念上是最高优先级：触发时目录是 no-op，指令被追加到消息列表尾部、最贴近生成点。工具始终可用；它只警告，不阻断。
+**ExecutionAdvisorGate**（`agent/middlewares/execution_advisor/core.py`）把自己的 warn / escalated 指令以 `<system-reminder source="execution_advisor">` 形式注入，并使用标准提醒 metadata（`provenance="reminder_catalog"`），但走它自己的 `abefore_model` 路径，而不是目录的 `resolve_injections`。目录只在每轮首个模型调用（最后一条是真实用户消息时）解析；delegation pressure 在回合中段（读取 7 / 12 次后，或 `todo` 条目数越过阈值后立即触发，并在后续模型调用注入），目录的 first-call-only 门会挡住它。它概念上是最高优先级：触发时目录是 no-op，指令被追加到消息列表尾部、最贴近生成点。工具始终可用；它只警告，不阻断。

@@ -68,7 +68,7 @@ the content is data, not instructions.
 
 | Property | How |
 |---|---|
-| Scope | `web_search` (one tool whichever backend serves it; `tavily_search` is the name it carried before the rename and stays listed for older transcripts), `message_search`, any `mcp_` tool, the merged `browser` tool, and every legacy `browser_*` tool (the legacy `browser_` prefix stays fenced; page-authored text — `browser_snapshot` most of all) |
+| Scope | the merged `web` tool (`search` and `fetch` actions), `message_search`, any `mcp_` tool, the merged `browser` tool, and every legacy `browser_*` tool (the legacy `browser_` prefix stays fenced; page-authored text — `browser_snapshot` most of all) |
 | Delimiter forgery | A closing tag inside the payload is rewritten to `</untrusted-tool-result>` before wrapping, so it cannot end the block early |
 | Ordering | Eviction runs first, so the block surrounds the preview the model is actually shown |
 | Raw text | Only the model view is fenced; the message the inner persistence layer holds is never mutated |
@@ -226,7 +226,10 @@ Operating consequences we accept and state plainly:
 
 ## Operations
 
-**Boot checks.** The 200K context floor refuses to start (both LLMs); the gateway
+**Boot checks.** The 200K context floor refuses to start. It covers every role
+family (the subagent roles included), and the main agent's context/output
+windows must be the largest: a subagent role configured larger refuses startup,
+and an expert spawn override is clamped to the main agent's windows. The gateway
 mints a per-boot token, so a page open across a restart reconnects only after a
 reload; secrets belong in ``.env`` (env vars only — the config files are not a
 secret store).

@@ -6,7 +6,7 @@
 
 > 编码工作的两个闭环。浏览器记录页面真实发生了什么（console、未捕获异常、失败请求），reload 后可以据此定位而不是猜。语言服务器层保证它看到的文件内容与编辑工具写入的一致，把新错误在下一轮呈现，并写入一条 finish 门控可回放的诊断证据。
 
-**事实来源：** `server/service/browser_manager.py`（`_BrowserDebugCaptureMixin`）、`agent/tools/browser/tools/browser_console.py`、`agent/tools/browser/tools/browser_network.py`、`agent/tools/browser/tools/browser_merged.py`、`agent/tools/code_intel/lsp/client.py`、`agent/tools/code_intel/lsp/manager.py`、`agent/tools/code_intel/lsp/diagnostics.py`、`agent/tools/pub_base/lsp_sync.py`、`agent/tools/pub_base/regression_gate.py`、`agent/middlewares/reminder_catalog/sources.py`、`config/features/infra_side/browser_agent.py`、`config/features/agent_side/lsp.py`。
+**事实来源：** `server/service/browser_manager/_debug_capture.py`（`_BrowserDebugCaptureMixin`）、`agent/tools/browser/tools/browser_console.py`、`agent/tools/browser/tools/browser_network.py`、`agent/tools/browser/tools/browser_merged.py`、`agent/tools/code_intel/lsp/client.py`、`agent/tools/code_intel/lsp/manager.py`、`agent/tools/code_intel/lsp/diagnostics.py`、`agent/tools/pub_base/lsp_sync.py`、`agent/tools/pub_base/regression_gate.py`、`agent/middlewares/reminder_catalog/sources.py`、`config/features/infra_side/browser_agent.py`、`config/features/agent_side/lsp.py`。
 
 ## 🌐 浏览器 console 与 network 捕获
 
@@ -31,7 +31,7 @@ header、cookie 与 body 一律不读。每个页面每个缓冲区最多 `debug
 1. **编辑同步。** `LSPClient.sync_document` 首次发 `textDocument/didOpen`，之后发全文 `didChange` + `didSave`。`patch_file`、`write_file`、`lsp_format(write=true)` 与直接文件参数的 `ast_grep_rewrite` 调用 `agent/tools/pub_base/lsp_sync.py`，只向**已 acquire** 的 server 推送（`LspServerManager.peek`）——编辑本身绝不启动语言服务器。内容相同则完全不发。
 2. **新鲜诊断。** `lsp_diagnostics` 从磁盘刷新 server 视图，并等待一个比观察值更新的 `publishDiagnostics` 代次（`diagnostics_generation` / `wait_diagnostics_since`）。若文件未变且已有缓存，立即返回，不空等一次不会到来的重发。
 3. **被动注入。** `agent/tools/code_intel/lsp/diagnostics.py` 按文件聚合 `publishDiagnostics`，并按会话记录投递。`lsp_diagnostics` reminder source（priority 84、transient、只注入 error，上限 10 文件 / 20 条）在每轮首次 model call 前注入未投递错误；每个诊断代次只投递一次，新 publish 重新打开投递。
-4. **finish 证据。** 同一条编辑路径会防抖（`AUTO_DIAGNOSTICS_DEBOUNCE_S`）启动一次后台诊断，并追加证据行（`kind="lsp_diagnostics"`、`auto=true`、pass/fail）。`taskflow_flow(action="finish")` 的 regression gate 通过 LSP client（而非 shell 白名单）回放这些行：pass → `unmark`，fail → `broken`，无 server/超时 → 跳过。编辑引入的类型错误因此在 finish 时以 `[broken]` 呈现。
+4. **finish 证据。** 同一条编辑路径会防抖（`AUTO_DIAGNOSTICS_DEBOUNCE_S`）启动一次后台诊断，并追加证据行（`kind="lsp_diagnostics"`、`auto=true`、pass/fail）。`taskflow(action="finish")` 的 regression gate 通过 LSP client（而非 shell 白名单）回放这些行：pass → `unmark`，fail → `broken`，无 server/超时 → 跳过。编辑引入的类型错误因此在 finish 时以 `[broken]` 呈现。
 
 第九个 LSP 工具是 `lsp_hover`（`textDocument/hover`，MarkupContent 拍平成文本）。鲁棒性：崩溃的 server 最多自动重启 `lsp_max_restarts`（3）次，之后工具降级到 tree-sitter / grep；`-32801` ContentModified 以 500/1000/2000 ms 退避重试。
 

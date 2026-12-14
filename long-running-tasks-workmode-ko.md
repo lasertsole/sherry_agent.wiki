@@ -6,7 +6,7 @@
 
 > [장기 실행 작업](long-running-tasks-ko)의 일부：실행 중인 TaskFlow를 중단, 묵시적 정지, 저품질 단계, 반복 계획, 작업 사실 누락으로부터 지키는 다섯 가지 선택적 메커니즘。WorkMode식 장기 작업 체계의 **하위 메커니즘**을 빌려 오되 3계층 조직은 복제하지 않습니다。전문가 패널 모드가 "누가 하는가"에 답한다면, 이는 "어떻게 신뢰할 수 있게 하는가"에 답합니다.
 
-**코드 진실 원천：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/step_judge.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。아래의 모든 상수와 코드 경로는 대조되었습니다。
+**코드 진실 원천：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/self_eval.py`、`agent/tools/taskflow/clip.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。아래의 모든 상수와 코드 경로는 대조되었습니다。
 
 ## 다섯 메커니즘 개요
 
@@ -14,8 +14,8 @@
 | :--- | :--- | :--- | :--- |
 | 의도 분류 입력 라우팅 | 실행 중 사용자 메시지가 작업을 무조건 중단 | `agent/middlewares/task_intent_router/`의 before-agent 미들웨어 | 활성 flow만；fail-open |
 | 워치독 + 데드락 감지 | 정지·공전하는 flow를 아무도 발견하지 못함 | `agent/tools/taskflow/watchdog.py`，하위 에이전트 sweeper가 검사 | 경고만, flow를 변경하지 않음 |
-| 점수 기반 자기 평가 재실행 | 이진 judge에 품질 구배와 재시도 상한이 없음 | `step_judge.py::judge_step_self_eval` ＋ resume 소비 | 단계별 opt-in（`self_evaluate`） |
-| 계획 템플릿 재사용 | 같은 분해를 매번 처음부터 다시 만듦 | `agent/tools/taskflow/template_store.py`、`taskflow_flow` 액션 | opt-in 액션 |
+| 점수 기반 자기 평가 재실행 | 이진 완료 판정에 품질 구배와 재시도 상한이 없음 | `self_eval.py::judge_step_self_eval` ＋ resume 소비 | 단계별 opt-in（`self_evaluate`） |
+| 계획 템플릿 재사용 | 같은 분해를 매번 처음부터 다시 만듦 | `agent/tools/taskflow/template_store.py`、`taskflow` 액션 | opt-in 액션 |
 | plan/environment 이중 파일 | 작업 사실（경로／스택／제약／자격 증명 참조）이 대화에 흩어짐 | flow `state["environment"]` → 자식 시스템 프롬프트 | 비면 프롬프트 불변 |
 
 다섯 가지 모두 **추가적**입니다。활성 flow, `self_evaluate`, 템플릿 액션, `environment`가 없으면 동작은 이전과 바이트 단위로 동일합니다。
@@ -30,12 +30,12 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 | 의도 | 트리거 | 라우트 |
 | :--- | :--- | :--- |
-| `CANCEL` | 명확한 중지어（`停下`、`cancel`、`やめて`、`중단`） | `taskflow_flow(action="cancel")`로 모든 활성 flow 취소 후 짧은 알림 주입 |
+| `CANCEL` | 명확한 중지어（`停下`、`cancel`、`やめて`、`중단`） | `taskflow(action="cancel")`로 모든 활성 flow 취소 후 짧은 알림 주입 |
 | `SOFT_PREEMPT` | "잠깐／방향 조정"류 표현 | 다음 turn에 advisory steering 주입；실행 중 단계는 취소·중단하지 않음 |
 | `RESUME` / `CONTINUE` | HITL 응답 또는 작업 보충 | 무동작——기존 turn／HITL 경로가 처리 |
 | `NEW` | 명백히 무관한 새 주제 | advisory steering；서버측 대기 입력이 권위 있는 큐로 유지 |
 
-`TaskIntentRouterMiddleware`는 `agent/middlewares/specs.py`에서 main 위치 30에 등록되며（`ORDER IS A CONTRACT`）, 선택적 `DelegationPressureGate` 바로 앞에 있습니다。**활성 flow가 없으면 무동작**이므로 짧은 작업은 이 경로에 들어가지 않습니다。agent 계층은 server 큐를 import할 수 없으므로 SoftPreemption과 New는 서버측 큐를 직접 조작하지 않고 turn에 advisory steering을 주입해 구현합니다。내부／시스템 지시 메시지는 재분류되지 않습니다（취소 알림이 두 번째 취소를 일으키지 않음）。
+`TaskIntentRouterMiddleware`는 `agent/middlewares/specs.py`에서 main 위치 30에 등록되며（`ORDER IS A CONTRACT`）, 선택적 `ExecutionAdvisorGate` 바로 앞에 있습니다。**활성 flow가 없으면 무동작**이므로 짧은 작업은 이 경로에 들어가지 않습니다。agent 계층은 server 큐를 import할 수 없으므로 SoftPreemption과 New는 서버측 큐를 직접 조작하지 않고 turn에 advisory steering을 주입해 구현합니다。내부／시스템 지시 메시지는 재분류되지 않습니다（취소 알림이 두 번째 취소를 일으키지 않음）。
 
 ---
 
@@ -45,8 +45,8 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 `WatchdogAlert(flow_id, session_id, kind, detail)`의 kind：
 
-- **하트비트 만료**（`heartbeat_timeout_s`，기본 600초）：flow가 비종료 상태이고 `updated_at`이 임계값보다 오래됨。
-- **무진행**（`deadlock_no_progress_s`，기본 1800초）：flow가 오래 running이고 단계 상태가 변하지 않음。
+- **하트비트 만료**（`heartbeat_timeout_s`，기본 600초）：flow가 비종료 상태이고 `updated_at`이 임계값보다 오래됨。**dispatched** 단계가 있는 flow는 면제——그 자식이 진행의 주체이며 자식 자신의 정체 감지와 실행 타임아웃이 이 구간을 담당합니다(긴 빌드는 정체가 아님)。
+- **무진행**（`deadlock_no_progress_s`，기본 1800초）：flow가 오래 running이고 단계 상태가 변하지 않음(같은 dispatched 면제)。
 - **도구 루프**（`deadlock_tool_fail_count`，기본 3）：같은 step／도구가 같은 인자로 반복 실패。
 - **judge 루프**（`deadlock_judge_fail_count`，기본 5）：step의 judge가 계속 retry를 반환。
 
@@ -56,7 +56,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 ## 3. 점수 기반 자기 평가 재실행
 
-`StepJudge`의 기본 경로는 불변입니다：이진 `PASS` / `RETRY` / `BLOCK` / `UNKNOWN` 판정이며 `UNKNOWN`（judge 불가）은 fail-closed입니다。그 위에 `step_judge.py::judge_step_self_eval`이 `self_evaluate: true` 단계에 **선택적 점수 경로**를 추가합니다：
+독립적인 단계 판정기는 삭제되었습니다. CompletionJudge가 이제 모든 서브에이전트의 통합 완료 게이트입니다(의미 판정 `done` / `continue`, 하드 팩트 모순은 결정적 검사가 `FAILED`를 직접 반환). 그 위에 `self_eval.py::judge_step_self_eval`이 `self_evaluate: true` 단계에 **선택적 점수 경로**를 추가합니다——이는 유계 보조 LLM 품질 점수이며 완료 판정이 아닙니다：
 
 - 엄격한 reviewer LLM이 step의 `judge_criteria` / `validation_criteria`에 대해 1〜10으로 채점하고 `{"score", "reason", "feedback"}`를 반환。
 - 점수 ≥ `self_eval_min_score`（기본 7）→ step은 `DONE`。
@@ -64,7 +64,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 - 예산 소진 → `forced_pass: true`로 step을 `DONE` 처리해 주관적 채점이 무한 루프되지 않게 함。
 - judge 불가시는 `score=None`을 반환하고 설정된 `on_judge_error` 전략을 따릅니다——조용히 통과시키지 않습니다。
 
-세 step 필드（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）는 `run_task`의 `TaskflowStepInput` 스키마와 `_OPTIONAL_STEP_FIELDS` 허용 목록에 있습니다。`self_evaluate`가 없는 step은 원래 이진 judge 경로를 그대로 따릅니다。
+세 step 필드（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）는 `run_task`의 `TaskflowStepInput` 스키마와 `_OPTIONAL_STEP_FIELDS` 허용 목록에 있습니다。`self_evaluate`가 없는 step은 CompletionJudge의 이진 완료 경로（`done` / `failed`）를 따르며, 점수 경로가 그 판정을 대체하지 않습니다。
 
 ---
 
@@ -72,7 +72,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 `agent/tools/taskflow/template_store.py`는 완료된 flow의 **분해 구조**（step id、작업、의존、기능 역할、judge／validation 기준、response schema）를 `APP_HOME/taskflow_templates/<name>.json`（`config.path.TASKFLOW_TEMPLATES_DIR`）에 저장합니다。런타임 필드（자식 세션 key、결과、revision、타임스탬프）는 허용 목록으로 제거되므로 템플릿은 재실행을 기다리는 빈 껍데기이며 지난 실행의 리플레이가 아닙니다。
 
-두 `taskflow_flow` 액션이 노출합니다：
+두 `taskflow` 액션이 노출합니다：
 
 - `save_as_template(flow_id, name, description="")` —— flow의 step 구조를 원자 기록（파일 잠금＋`tempfile`＋`os.replace`）。
 - `load_from_template(name, flow_id, description="")` —— 템플릿의 step 구조로 새 flow를 만들고 todo 루트를 묶음。
@@ -85,7 +85,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 ## 5. plan/environment 이중 파일
 
-flow 생성 시 `taskflow_flow(action="create", environment={...})`를 지정할 수 있습니다。사전은 `state["environment"]`에 그대로 저장되고（`taskflow_create.py`）, 자격 증명은 참조（`keychain://...`）로 유지되며 해석되지 않습니다。`store_sqlite.get_flow_environment_sync(flow_id)`가 전역 고유 flow id로 다시 읽습니다。
+flow 생성 시 `taskflow(action="create", environment={...})`를 지정할 수 있습니다。사전은 `state["environment"]`에 그대로 저장되고（`taskflow_create.py`）, 자격 증명은 참조（`keychain://...`）로 유지되며 해석되지 않습니다。`store_sqlite.get_flow_environment_sync(flow_id)`가 전역 고유 flow id로 다시 읽습니다。
 
 step 파발 시 `_dispatch.dispatch_child()`는 명시적으로 전달된 `environment`를 우선하고, 없으면 소속 flow의 environment를 읽어 `spawn_subagent_direct()`에 전달합니다。`SpawnRequest.environment`가 `SubagentPromptContext`로 옮기고, `agent/tools/subagent/spawn/system_prompt.py`의 `_render_environment_section()`이 역할 지시 **뒤**, 규칙 **앞**에 `## Task Environment` 블록을 그립니다。문자열이 아닌 값은 JSON으로 렌더링되고, 값 중 `credential_ref`가 있으면 이는 승인된 자격 증명 도구로 해석하는 참조이며 바로 쓸 비밀이 아니라고 자식에게 알립니다。
 
